@@ -8,6 +8,7 @@ import com.focusguard.app.data.repository.StudyNoteRepository
 import com.focusguard.app.data.repository.StudyTaskRepository
 import com.focusguard.app.data.repository.UsageLogRepository
 import com.focusguard.app.domain.timer.PomodoroTimerManager
+import com.focusguard.app.overlay.OverlayManager
 
 class AppContainer(private val appContext: Context) {
     val applicationContext: Context get() = appContext.applicationContext
@@ -33,5 +34,8 @@ class AppContainer(private val appContext: Context) {
             preferencesRepository = preferencesRepository,
             usageLogRepository = usageLogRepository
         )
+    }
+    val overlayManager: OverlayManager by lazy {
+        OverlayManager(appContext.applicationContext)
     }
 }

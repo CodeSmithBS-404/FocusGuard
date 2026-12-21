@@ -60,6 +60,16 @@
             </intent-filter>
         </receiver>
 
+        <service
+            android:name=".service.UsageMonitorService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Real-time screen health and anti-doomscroll usage monitoring chosen by the user." />
+        </service>
+
     </application>
 
 </manifest>

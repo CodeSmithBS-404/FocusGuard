@@ -1,0 +1,59 @@
+package com.focusguard.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.focusguard.app.ui.navigation.FocusGuardNavHost
+import com.focusguard.app.ui.theme.FocusGuardTheme
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val darkBar = Color(0xFF0F1417).toArgb()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(darkBar),
+            navigationBarStyle = SystemBarStyle.dark(darkBar)
+        )
+
+        val container = (application as FocusGuardApplication).container
+
+        setContent {
+            FocusGuardTheme(darkTheme = true) {
+                val settings by container.preferencesRepository.settings
+                    .collectAsStateWithLifecycle(initialValue = null)
+
+                val loadedSettings = settings
+                if (loadedSettings == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                } else {
+                    FocusGuardNavHost(
+                        container = container,
+                        onboardingCompleted = loadedSettings.onboardingCompleted
+                    )
+                }
+            }
+        }
+    }
+}

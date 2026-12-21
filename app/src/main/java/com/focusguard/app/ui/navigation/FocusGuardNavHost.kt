@@ -9,6 +9,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -28,7 +29,9 @@ import com.focusguard.app.ui.study.StudyScreen
 @Composable
 fun FocusGuardNavHost(
     container: AppContainer,
-    onboardingCompleted: Boolean
+    onboardingCompleted: Boolean,
+    pendingDestination: String?,
+    onDestinationConsumed: () -> Unit
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -39,6 +42,25 @@ fun FocusGuardNavHost(
         NavRoute.Home.route
     } else {
         NavRoute.Onboarding.route
+    }
+
+    LaunchedEffect(pendingDestination, onboardingCompleted) {
+        if (!pendingDestination.isNullOrBlank() && onboardingCompleted) {
+            val target = when (pendingDestination.lowercase()) {
+                "study" -> NavRoute.Study.route
+                "notes" -> NavRoute.Notes.route
+                "guard" -> NavRoute.Guard.route
+                else -> NavRoute.Home.route
+            }
+            navController.navigate(target) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+            onDestinationConsumed()
+        }
     }
 
     Scaffold(

@@ -7,11 +7,13 @@ import com.focusguard.app.data.repository.AppLimitRepository
 import com.focusguard.app.data.repository.StudyNoteRepository
 import com.focusguard.app.data.repository.StudyTaskRepository
 import com.focusguard.app.data.repository.UsageLogRepository
+import com.focusguard.app.domain.timer.PomodoroTimerManager
 
-class AppContainer(context: Context) {
-    val database: FocusGuardDatabase by lazy { FocusGuardDatabase.getInstance(context) }
+class AppContainer(private val appContext: Context) {
+    val applicationContext: Context get() = appContext.applicationContext
+    val database: FocusGuardDatabase by lazy { FocusGuardDatabase.getInstance(appContext) }
     val preferencesRepository: UserPreferencesRepository by lazy {
-        UserPreferencesRepository(context.applicationContext)
+        UserPreferencesRepository(appContext.applicationContext)
     }
     val studyTaskRepository: StudyTaskRepository by lazy {
         StudyTaskRepository(database.studyTaskDao())
@@ -24,5 +26,12 @@ class AppContainer(context: Context) {
     }
     val usageLogRepository: UsageLogRepository by lazy {
         UsageLogRepository(database.usageLogDao())
+    }
+    val pomodoroTimerManager: PomodoroTimerManager by lazy {
+        PomodoroTimerManager(
+            context = appContext.applicationContext,
+            preferencesRepository = preferencesRepository,
+            usageLogRepository = usageLogRepository
+        )
     }
 }

@@ -1,5 +1,6 @@
 package com.focusguard.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -11,18 +12,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.focusguard.app.core.notifications.NotificationHelper
 import com.focusguard.app.ui.navigation.FocusGuardNavHost
 import com.focusguard.app.ui.theme.FocusGuardTheme
 
 class MainActivity : ComponentActivity() {
 
+    private val pendingDestination = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NotificationHelper.ensureChannels(this)
+        handleIntent(intent)
 
         val darkBar = Color(0xFF0F1417).toArgb()
         enableEdgeToEdge(
@@ -50,10 +57,25 @@ class MainActivity : ComponentActivity() {
                 } else {
                     FocusGuardNavHost(
                         container = container,
-                        onboardingCompleted = loadedSettings.onboardingCompleted
+                        onboardingCompleted = loadedSettings.onboardingCompleted,
+                        pendingDestination = pendingDestination.value,
+                        onDestinationConsumed = { pendingDestination.value = null }
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val dest = intent?.getStringExtra(NotificationHelper.EXTRA_NAV_DESTINATION)
+        if (!dest.isNullOrBlank()) {
+            pendingDestination.value = dest
         }
     }
 }

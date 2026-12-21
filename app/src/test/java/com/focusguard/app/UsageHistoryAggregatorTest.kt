@@ -49,7 +49,8 @@ class UsageHistoryAggregatorTest {
         // Yesterday bucket (index 5) should have exactly 10m
         val yesterdayBucket = result.weeklyDailyBuckets[5]
         assertEquals(10 * 60L, yesterdayBucket.distractionSeconds)
-        assertEquals(23, result.peakDistractionHour)
+        // Hour 0 has 15m total (10m Instagram + 5m YouTube) vs hour 23 with 10m
+        assertEquals(0, result.peakDistractionHour)
     }
 
     @Test

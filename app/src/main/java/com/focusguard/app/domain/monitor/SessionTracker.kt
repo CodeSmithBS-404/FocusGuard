@@ -26,20 +26,21 @@ class SessionTracker {
     private val sessions = mutableMapOf<String, AppSessionState>()
     private var continuousScreenOnSeconds: Long = 0L
     private var lastEyeReminderSeconds: Long = 0L
-    private var screenOffSinceMillis: Long = 0L
+    private var screenOffSinceMillis: Long? = null
 
     fun onScreenStateChanged(isInteractive: Boolean, nowMillis: Long) {
         if (!isInteractive) {
-            if (screenOffSinceMillis == 0L) {
+            if (screenOffSinceMillis == null) {
                 screenOffSinceMillis = nowMillis
             }
         } else {
             // Reset 20-20-20 continuous-use clock after a genuine >= 60s screen-off break
-            if (screenOffSinceMillis > 0L && (nowMillis - screenOffSinceMillis) >= 60_000L) {
+            val offAt = screenOffSinceMillis
+            if (offAt != null && (nowMillis - offAt) >= 60_000L) {
                 continuousScreenOnSeconds = 0L
                 lastEyeReminderSeconds = 0L
             }
-            screenOffSinceMillis = 0L
+            screenOffSinceMillis = null
         }
     }
 

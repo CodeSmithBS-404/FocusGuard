@@ -169,6 +169,14 @@ fun FocusGuardNavHost(
                     container = container,
                     onOpenPermissions = {
                         navController.navigate(NavRoute.Onboarding.route)
+                    },
+                    extraBottomContent = {
+                        com.focusguard.app.ui.guard.TestModeSection(
+                            container = container,
+                            onOpenPermissions = {
+                                navController.navigate(NavRoute.Onboarding.route)
+                            }
+                        )
                     }
                 )
             }

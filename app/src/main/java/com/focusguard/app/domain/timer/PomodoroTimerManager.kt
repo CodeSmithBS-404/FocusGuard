@@ -5,6 +5,8 @@ import com.focusguard.app.core.notifications.NotificationHelper
 import com.focusguard.app.core.prefs.UserPreferencesRepository
 import com.focusguard.app.data.local.entity.UsageLogType
 import com.focusguard.app.data.repository.UsageLogRepository
+import com.focusguard.app.domain.rewards.StudyUnlockEngine
+import com.focusguard.app.widget.FocusGuardWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,8 +15,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 enum class PomodoroPhase {
     IDLE, FOCUS, BREAK
@@ -151,7 +156,7 @@ class PomodoroTimerManager(
 
                 if (current.remainingSeconds <= 1) {
                     if (current.phase == PomodoroPhase.FOCUS) {
-                        flushPartialFocusLog()
+                        flushPartialFocusLog(completedSession = true)
                         _state.update { it.copy(completedSessions = it.completedSessions + 1) }
                         NotificationHelper.showPomodoroCompleteNotification(
                             context = context,
@@ -205,7 +210,7 @@ class PomodoroTimerManager(
         }
     }
 
-    private fun flushPartialFocusLog() {
+    private fun flushPartialFocusLog(completedSession: Boolean = false) {
         val logged = elapsedFocusSeconds
         elapsedFocusSeconds = 0L
         if (logged >= 15L) {
@@ -215,6 +220,22 @@ class PomodoroTimerManager(
                     durationSeconds = logged,
                     logType = UsageLogType.STUDY
                 )
+                val settings = preferencesRepository.settings.first()
+                if (settings.studyToUnlockEnabled) {
+                    val earned = StudyUnlockEngine.earnedSecondsForStudy(
+                        studiedSeconds = logged,
+                        ratioFocusMinutes = settings.studyEarnFocusMinutes,
+                        ratioBreakMinutes = settings.studyEarnBreakMinutes
+                    )
+                    preferencesRepository.adjustEarnedBreakSeconds(earned)
+                }
+                if (completedSession || logged >= 300L) {
+                    val fmt = DateTimeFormatter.ISO_LOCAL_DATE
+                    val today = LocalDate.now().format(fmt)
+                    val yesterday = LocalDate.now().minusDays(1).format(fmt)
+                    preferencesRepository.recordStudyStreak(today, yesterday)
+                }
+                FocusGuardWidgetProvider.refreshAll(context)
             }
         }
     }

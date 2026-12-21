@@ -53,9 +53,7 @@ fun TestModeSection(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -67,7 +65,7 @@ fun TestModeSection(
                 color = MaterialTheme.colorScheme.tertiary
             )
             Text(
-                text = "Preview every overlay and notification instantly without waiting 15 minutes.",
+                text = "Preview overlays, ear-safety warnings, and the Audio Kill Switch instantly.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -84,8 +82,8 @@ fun TestModeSection(
                             reasonLabel = "Simulated 15 min continuous scroll",
                             nextTaskTitle = nextTask?.title ?: "Review key lecture notes",
                             pinnedNoteTitle = pinnedNote?.title ?: "Today's Study Focus",
-                            pinnedNoteBody = pinnedNote?.content
-                                ?: "Pin any study note to display it here.",
+                            pinnedNoteBody = pinnedNote?.content ?: "Pin any study note to display it here.",
+                            allowSnooze = true,
                             onSnooze = {
                                 Toast.makeText(context, "Snoozed for 5 mins (test)", Toast.LENGTH_SHORT).show()
                             }
@@ -100,6 +98,65 @@ fun TestModeSection(
                 )
             ) {
                 Text("Simulate 15 mins on Instagram")
+            }
+
+            OutlinedButton(
+                onClick = {
+                    NotificationHelper.showEarHealthNotification(
+                        context,
+                        "Ear Rest Break (Simulated)",
+                        "60 minutes continuous listening detected. Take a 10-minute quiet break (WHO 60/60 rule)."
+                    )
+                    if (PermissionHelper.hasOverlayPermission(context)) {
+                        container.overlayManager.showEarSafetyOverlay(
+                            title = "60-Min Headphone Overuse",
+                            message = "Doctor-recommended WHO 60/60 rule: give your ears a 10-minute quiet rest.",
+                            isDanger = false,
+                            showBluetoothDisconnect = true
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("Simulate Headphone 60-Min Overuse Alert")
+            }
+
+            OutlinedButton(
+                onClick = {
+                    NotificationHelper.showEarHealthNotification(
+                        context,
+                        "High Volume Hearing Risk (Simulated)",
+                        "Listening above 80% risks hearing fatigue. Lower volume below 60%."
+                    )
+                    if (PermissionHelper.hasOverlayPermission(context)) {
+                        container.overlayManager.showEarSafetyOverlay(
+                            title = "High Volume > 80% Warning",
+                            message = "Listening at 88% (Danger Zone). Step down to ≤60% to protect your hearing.",
+                            isDanger = true,
+                            showBluetoothDisconnect = true
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("Simulate High Volume >80% Warning")
+            }
+
+            OutlinedButton(
+                onClick = {
+                    container.headphoneMonitor.activateAudioKillSwitch(durationMillis = 10_000L)
+                    Toast.makeText(
+                        context,
+                        "Extreme Audio Kill Switch active for 10s (media paused & volume clamped to 0, auto-restores after).",
+                        Toast.LENGTH_LONG
+                    ).show()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("Test Extreme Audio Kill Switch (10-sec test)")
             }
 
             OutlinedButton(
@@ -135,26 +192,16 @@ fun TestModeSection(
                     if (!requireOverlayOrHint()) return@OutlinedButton
                     container.overlayManager.showStrictStudyBlock(
                         appName = "YouTube",
-                        reason = "Strict Study Lock test — return to your Pomodoro focus session."
+                        reason = "Extreme Mode zero-snooze redirect test.",
+                        allowSnooze = false,
+                        isExtreme = true,
+                        remainingLabel = "45m remaining"
                     )
                 },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Text("Test Strict Study Lock Block")
-            }
-
-            OutlinedButton(
-                onClick = {
-                    if (!requireOverlayOrHint()) return@OutlinedButton
-                    container.overlayManager.showIntentionalLaunchPrompt(appName = "Instagram") { mins ->
-                        Toast.makeText(context, "Intended limit set: ${mins}m", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text("Test Intentional Launch Prompt")
+                Text("Test Extreme Hard-Lock Shield")
             }
 
             OutlinedButton(

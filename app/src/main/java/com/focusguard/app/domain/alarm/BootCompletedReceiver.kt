@@ -4,6 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.focusguard.app.FocusGuardApplication
+import com.focusguard.app.core.permissions.PermissionHelper
+import com.focusguard.app.service.UsageMonitorService
+import com.focusguard.app.worker.HealthWorkScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -25,6 +28,11 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 val tasks = app.container.studyTaskRepository.observeAllTasks().first()
                 tasks.filter { !it.isCompleted }.forEach { task ->
                     StudyAlarmScheduler.scheduleTask(context, task)
+                }
+                HealthWorkScheduler.scheduleAll(context)
+                val settings = app.container.preferencesRepository.settings.first()
+                if (settings.monitorServiceEnabled && PermissionHelper.hasUsageAccess(context)) {
+                    UsageMonitorService.start(context)
                 }
             } finally {
                 pendingResult.finish()

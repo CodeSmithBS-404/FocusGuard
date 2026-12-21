@@ -1,12 +1,16 @@
 package com.focusguard.app.core.di
 
 import android.content.Context
+import com.focusguard.app.core.ear.HeadphoneMonitor
 import com.focusguard.app.core.prefs.UserPreferencesRepository
 import com.focusguard.app.data.local.FocusGuardDatabase
 import com.focusguard.app.data.repository.AppLimitRepository
+import com.focusguard.app.data.repository.EarHealthRepository
 import com.focusguard.app.data.repository.StudyNoteRepository
 import com.focusguard.app.data.repository.StudyTaskRepository
+import com.focusguard.app.data.repository.UsageHistoryRepository
 import com.focusguard.app.data.repository.UsageLogRepository
+import com.focusguard.app.domain.soundscape.OfflineSoundscapeEngine
 import com.focusguard.app.domain.timer.PomodoroTimerManager
 import com.focusguard.app.overlay.OverlayManager
 
@@ -27,6 +31,18 @@ class AppContainer(private val appContext: Context) {
     }
     val usageLogRepository: UsageLogRepository by lazy {
         UsageLogRepository(database.usageLogDao())
+    }
+    val earHealthRepository: EarHealthRepository by lazy {
+        EarHealthRepository(database.earHealthDao())
+    }
+    val usageHistoryRepository: UsageHistoryRepository by lazy {
+        UsageHistoryRepository(appContext.applicationContext, appLimitRepository)
+    }
+    val headphoneMonitor: HeadphoneMonitor by lazy {
+        HeadphoneMonitor(appContext.applicationContext)
+    }
+    val soundscapeEngine: OfflineSoundscapeEngine by lazy {
+        OfflineSoundscapeEngine()
     }
     val pomodoroTimerManager: PomodoroTimerManager by lazy {
         PomodoroTimerManager(

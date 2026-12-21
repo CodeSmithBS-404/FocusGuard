@@ -5,10 +5,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.focusguard.app.core.apps.InstalledAppsHelper
+import com.focusguard.app.core.di.AppContainer
+import com.focusguard.app.core.ear.AudioHealthSnapshot
+import com.focusguard.app.core.prefs.ExtremeUnlockMethod
 import com.focusguard.app.core.prefs.GuardSettings
-import com.focusguard.app.core.prefs.UserPreferencesRepository
 import com.focusguard.app.data.local.entity.AppLimitEntity
-import com.focusguard.app.data.repository.AppLimitRepository
+import com.focusguard.app.data.local.entity.EarHealthSummaryEntity
+import com.focusguard.app.data.local.entity.StudyNoteEntity
+import com.focusguard.app.domain.monitor.LiveMonitorBridge
+import com.focusguard.app.domain.monitor.LiveMonitorSnapshot
 import com.focusguard.app.service.UsageMonitorService
 import com.focusguard.app.worker.HealthWorkScheduler
 import kotlinx.coroutines.Dispatchers
@@ -22,40 +27,79 @@ import kotlinx.coroutines.launch
 data class GuardUiState(
     val settings: GuardSettings = GuardSettings(),
     val apps: List<AppLimitEntity> = emptyList(),
+    val allNotes: List<StudyNoteEntity> = emptyList(),
     val searchQuery: String = "",
     val isServiceRunning: Boolean = false,
-    val isScanningApps: Boolean = false
+    val isScanningApps: Boolean = false,
+    val liveMonitor: LiveMonitorSnapshot = LiveMonitorSnapshot(),
+    val audioSnapshot: AudioHealthSnapshot = AudioHealthSnapshot(),
+    val earToday: EarHealthSummaryEntity = EarHealthSummaryEntity(dateKey = ""),
+    val syncedEventCount: Int = 0
+)
+
+private data class GuardBaseSlice(
+    val settings: GuardSettings,
+    val apps: List<AppLimitEntity>,
+    val query: String,
+    val running: Boolean,
+    val scanning: Boolean
+)
+
+private data class GuardLiveSlice(
+    val live: LiveMonitorSnapshot,
+    val audio: AudioHealthSnapshot,
+    val earToday: EarHealthSummaryEntity?,
+    val syncedEventCount: Int,
+    val notes: List<StudyNoteEntity>
 )
 
 class GuardViewModel(
-    private val appLimitRepository: AppLimitRepository,
-    private val preferencesRepository: UserPreferencesRepository
+    private val container: AppContainer
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
     private val isScanningApps = MutableStateFlow(false)
 
-    val uiState: StateFlow<GuardUiState> = combine(
-        preferencesRepository.settings,
-        appLimitRepository.observeAllAppLimits(),
+    private val baseFlow = combine(
+        container.preferencesRepository.settings,
+        container.appLimitRepository.observeAllAppLimits(),
         searchQuery,
         UsageMonitorService.isRunning,
         isScanningApps
     ) { settings, apps, query, running, scanning ->
-        val filtered = if (query.isBlank()) {
-            apps
+        GuardBaseSlice(settings, apps, query, running, scanning)
+    }
+
+    private val liveFlow = combine(
+        LiveMonitorBridge.state,
+        container.headphoneMonitor.snapshot,
+        container.earHealthRepository.observeToday(),
+        container.usageHistoryRepository.snapshot,
+        container.studyNoteRepository.observeAllNotes()
+    ) { live, audio, ear, synced, notes ->
+        GuardLiveSlice(live, audio, ear, synced.history.syncedEventCount, notes)
+    }
+
+    val uiState: StateFlow<GuardUiState> = combine(baseFlow, liveFlow) { base, live ->
+        val filtered = if (base.query.isBlank()) {
+            base.apps
         } else {
-            apps.filter {
-                it.appName.contains(query, ignoreCase = true) ||
-                    it.packageName.contains(query, ignoreCase = true)
+            base.apps.filter {
+                it.appName.contains(base.query, ignoreCase = true) ||
+                    it.packageName.contains(base.query, ignoreCase = true)
             }
         }
         GuardUiState(
-            settings = settings,
+            settings = base.settings,
             apps = filtered,
-            searchQuery = query,
-            isServiceRunning = running,
-            isScanningApps = scanning
+            allNotes = live.notes,
+            searchQuery = base.query,
+            isServiceRunning = base.running,
+            isScanningApps = base.scanning,
+            liveMonitor = live.live,
+            audioSnapshot = live.audio,
+            earToday = live.earToday ?: EarHealthSummaryEntity(dateKey = ""),
+            syncedEventCount = live.syncedEventCount
         )
     }.stateIn(
         scope = viewModelScope,
@@ -68,10 +112,18 @@ class GuardViewModel(
     }
 
     fun toggleMonitorService(context: Context, enable: Boolean) {
-        if (enable) {
-            UsageMonitorService.start(context)
-        } else {
-            UsageMonitorService.stop(context)
+        viewModelScope.launch {
+            container.preferencesRepository.setMonitorServiceEnabled(enable)
+        }
+        if (enable) UsageMonitorService.start(context) else UsageMonitorService.stop(context)
+    }
+
+    fun restartMonitorService(context: Context) {
+        UsageMonitorService.stop(context)
+        UsageMonitorService.start(context)
+        viewModelScope.launch {
+            container.usageHistoryRepository.syncFromSystem()
+            container.headphoneMonitor.refreshState(enforceVolumeRules = false)
         }
     }
 
@@ -81,7 +133,7 @@ class GuardViewModel(
             try {
                 val installed = InstalledAppsHelper.scanLaunchableApps(context)
                 if (installed.isNotEmpty()) {
-                    appLimitRepository.insertMissingApps(installed)
+                    container.appLimitRepository.insertMissingApps(installed)
                 }
             } finally {
                 isScanningApps.value = false
@@ -91,7 +143,13 @@ class GuardViewModel(
 
     fun toggleDistractionApp(app: AppLimitEntity, enabled: Boolean) {
         viewModelScope.launch {
-            appLimitRepository.setDistractionEnabled(app.packageName, enabled)
+            container.appLimitRepository.setDistractionEnabled(app.packageName, enabled)
+        }
+    }
+
+    fun toggleWhitelistedStudyApp(packageName: String) {
+        viewModelScope.launch {
+            container.preferencesRepository.toggleWhitelistedStudyApp(packageName)
         }
     }
 
@@ -107,7 +165,7 @@ class GuardViewModel(
         val safeDaily = dailyCapMinutes.coerceAtLeast(safeHard).coerceIn(5, 360)
         val safeCooldown = cooldownMinutes.coerceIn(1, 30)
         viewModelScope.launch {
-            appLimitRepository.upsertAppLimit(
+            container.appLimitRepository.upsertAppLimit(
                 app.copy(
                     softLimitMinutes = safeSoft,
                     hardLimitMinutes = safeHard,
@@ -119,40 +177,92 @@ class GuardViewModel(
     }
 
     fun setDailyBudget(minutes: Int) {
-        viewModelScope.launch {
-            preferencesRepository.updateDailyRecreationalBudget(minutes)
-        }
+        viewModelScope.launch { container.preferencesRepository.updateDailyRecreationalBudget(minutes) }
     }
 
     fun setEyeCareEnabled(context: Context, enabled: Boolean) {
         viewModelScope.launch {
-            preferencesRepository.setEyeCareEnabled(enabled)
+            container.preferencesRepository.setEyeCareEnabled(enabled)
             if (enabled) HealthWorkScheduler.scheduleAll(context) else HealthWorkScheduler.cancelEyeCare(context)
         }
     }
 
     fun setIntentionalLaunchEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            preferencesRepository.setIntentionalLaunchEnabled(enabled)
-        }
+        viewModelScope.launch { container.preferencesRepository.setIntentionalLaunchEnabled(enabled) }
     }
 
     fun setBedtimeGuard(context: Context, enabled: Boolean, hour: Int, minute: Int) {
         viewModelScope.launch {
-            preferencesRepository.setBedtimeGuard(enabled, hour, minute)
+            container.preferencesRepository.setBedtimeGuard(enabled, hour, minute)
             if (enabled) HealthWorkScheduler.scheduleAll(context) else HealthWorkScheduler.cancelBedtime(context)
         }
     }
 
-    companion object {
-        fun factory(
-            appLimitRepository: AppLimitRepository,
-            preferencesRepository: UserPreferencesRepository
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return GuardViewModel(appLimitRepository, preferencesRepository) as T
-            }
+    // Ear Health controls
+    fun setEarGuardEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setEarGuardEnabled(enabled) }
+    }
+
+    fun setSafeVolumeCapPercent(percent: Int) {
+        viewModelScope.launch { container.preferencesRepository.setSafeVolumeCapPercent(percent) }
+    }
+
+    fun setAutoSafeVolumeEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setAutoSafeVolumeEnabled(enabled) }
+    }
+
+    fun setExtremeEarGuardEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setExtremeEarGuardEnabled(enabled) }
+    }
+
+    fun setForceEarRestCooldownEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setForceEarRestCooldownEnabled(enabled) }
+    }
+
+    // Extreme Measures controls
+    fun activateExtremeMode(
+        context: Context,
+        durationMinutes: Int,
+        unlockMethod: ExtremeUnlockMethod,
+        antiBypass: Boolean,
+        audioKill: Boolean
+    ) {
+        val endsAt = System.currentTimeMillis() + durationMinutes.coerceIn(5, 720) * 60_000L
+        viewModelScope.launch {
+            container.preferencesRepository.setExtremeMode(
+                active = true,
+                endsAtMillis = endsAt,
+                unlockMethod = unlockMethod,
+                antiBypass = antiBypass,
+                audioKill = audioKill
+            )
+            UsageMonitorService.start(context)
         }
+    }
+
+    fun deactivateExtremeMode() {
+        viewModelScope.launch {
+            container.preferencesRepository.setExtremeMode(active = false)
+            container.headphoneMonitor.releaseAudioKillSwitch()
+        }
+    }
+
+    // Study-to-Unlock controls
+    fun setStudyToUnlockEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setStudyToUnlockEnabled(enabled) }
+    }
+
+    fun setStudyToUnlockRatio(focusMin: Int, breakMin: Int) {
+        viewModelScope.launch { container.preferencesRepository.setStudyToUnlockRatio(focusMin, breakMin) }
+    }
+
+    companion object {
+        fun factory(container: AppContainer): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return GuardViewModel(container) as T
+                }
+            }
     }
 }

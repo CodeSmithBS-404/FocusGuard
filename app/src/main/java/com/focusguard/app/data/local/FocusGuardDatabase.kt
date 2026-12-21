@@ -5,13 +5,16 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.focusguard.app.data.local.dao.AppLimitDao
+import com.focusguard.app.data.local.dao.EarHealthDao
 import com.focusguard.app.data.local.dao.StudyNoteDao
 import com.focusguard.app.data.local.dao.StudyTaskDao
 import com.focusguard.app.data.local.dao.UsageLogDao
 import com.focusguard.app.data.local.entity.AppLimitEntity
 import com.focusguard.app.data.local.entity.ChecklistItem
+import com.focusguard.app.data.local.entity.EarHealthSummaryEntity
 import com.focusguard.app.data.local.entity.StudyNoteEntity
 import com.focusguard.app.data.local.entity.StudyTaskEntity
 import com.focusguard.app.data.local.entity.TaskPriority
@@ -26,9 +29,10 @@ import kotlinx.coroutines.launch
         StudyTaskEntity::class,
         StudyNoteEntity::class,
         AppLimitEntity::class,
-        UsageLogEntity::class
+        UsageLogEntity::class,
+        EarHealthSummaryEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -38,9 +42,29 @@ abstract class FocusGuardDatabase : RoomDatabase() {
     abstract fun studyNoteDao(): StudyNoteDao
     abstract fun appLimitDao(): AppLimitDao
     abstract fun usageLogDao(): UsageLogDao
+    abstract fun earHealthDao(): EarHealthDao
 
     companion object {
         private const val DB_NAME = "focusguard.db"
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ear_health_summaries` (
+                        `dateKey` TEXT NOT NULL,
+                        `safeSeconds` INTEGER NOT NULL,
+                        `cautionSeconds` INTEGER NOT NULL,
+                        `dangerSeconds` INTEGER NOT NULL,
+                        `highVolumeAlertCount` INTEGER NOT NULL,
+                        `longestContinuousSeconds` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`dateKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         @Volatile
         private var INSTANCE: FocusGuardDatabase? = null
@@ -52,6 +76,7 @@ abstract class FocusGuardDatabase : RoomDatabase() {
                     FocusGuardDatabase::class.java,
                     DB_NAME
                 )
+                    .addMigrations(MIGRATION_1_2)
                     .addCallback(SeedCallback())
                     .build()
                     .also { INSTANCE = it }

@@ -90,11 +90,14 @@ fun StudyScreen(container: AppContainer) {
     val viewModel: StudyViewModel = viewModel(
         factory = StudyViewModel.factory(
             taskRepository = container.studyTaskRepository,
-            timerManager = container.pomodoroTimerManager
+            timerManager = container.pomodoroTimerManager,
+            preferencesRepository = container.preferencesRepository,
+            soundscapeEngine = container.soundscapeEngine
         )
     )
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     val timerState by viewModel.pomodoroState.collectAsStateWithLifecycle()
+    val guardSettings by viewModel.settings.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddTaskDialog by remember { mutableStateOf(false) }
@@ -179,6 +182,10 @@ fun StudyScreen(container: AppContainer) {
                 if (tab == 0) {
                     PomodoroTabContent(
                         state = timerState,
+                        soundscapeMode = guardSettings.soundscapeMode,
+                        onSoundscapeChange = viewModel::setSoundscape,
+                        studyToUnlockEnabled = guardSettings.studyToUnlockEnabled,
+                        earnRatioLabel = "${guardSettings.studyEarnFocusMinutes}m → ${guardSettings.studyEarnBreakMinutes}m",
                         onSelectPreset = viewModel::selectPreset,
                         onCustomClick = { showCustomTimerDialog = true },
                         onStartOrResume = viewModel::startOrResumeTimer,
@@ -223,6 +230,10 @@ fun StudyScreen(container: AppContainer) {
 @Composable
 private fun PomodoroTabContent(
     state: PomodoroState,
+    soundscapeMode: com.focusguard.app.core.prefs.SoundscapeMode,
+    onSoundscapeChange: (com.focusguard.app.core.prefs.SoundscapeMode) -> Unit,
+    studyToUnlockEnabled: Boolean,
+    earnRatioLabel: String,
     onSelectPreset: (Int, Int) -> Unit,
     onCustomClick: () -> Unit,
     onStartOrResume: () -> Unit,
@@ -422,7 +433,73 @@ private fun PomodoroTabContent(
             }
         }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(20.dp))
+
+        // Offline Study Soundscape (100% programmatic, capped <= 50% safe headphone level)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Offline Focus Soundscape",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = "Zero internet, zero large files. Auto-capped safely under 50% and pauses on Ear Rest breaks.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.focusguard.app.core.prefs.SoundscapeMode.entries.forEach { mode ->
+                        val label = when (mode) {
+                            com.focusguard.app.core.prefs.SoundscapeMode.OFF -> "Off"
+                            com.focusguard.app.core.prefs.SoundscapeMode.BROWN_NOISE -> "Brown Noise"
+                            com.focusguard.app.core.prefs.SoundscapeMode.GENTLE_RAIN -> "Gentle Rain"
+                        }
+                        FilterChip(
+                            selected = soundscapeMode == mode,
+                            onClick = { onSoundscapeChange(mode) },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        if (studyToUnlockEnabled) {
+            Spacer(Modifier.height(12.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Study-to-Unlock earning: $earnRatioLabel",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
 
         Card(
             modifier = Modifier.fillMaxWidth(),

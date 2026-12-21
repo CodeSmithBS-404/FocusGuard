@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.focusguard.app.MainActivity
 import com.focusguard.app.core.notifications.NotificationHelper
+import com.focusguard.app.core.permissions.PermissionHelper
 
 class OverlayManager(private val context: Context) {
 
@@ -32,14 +33,7 @@ class OverlayManager(private val context: Context) {
 
     fun dismiss() {
         mainHandler.post {
-            activeTimer?.cancel()
-            activeTimer = null
-            autoDismissRunnable?.let { mainHandler.removeCallbacks(it) }
-            autoDismissRunnable = null
-            currentView?.let { view ->
-                runCatching { windowManager.removeView(view) }
-            }
-            currentView = null
+            dismissInternal()
         }
     }
 
@@ -86,9 +80,7 @@ class OverlayManager(private val context: Context) {
             }
 
             addViewSafely(container, params)
-            val runnable = Runnable { dismissInternal() }
-            autoDismissRunnable = runnable
-            mainHandler.postDelayed(runnable, 8_000L)
+            scheduleAutoDismiss(8_000L)
         }
     }
 
@@ -99,6 +91,7 @@ class OverlayManager(private val context: Context) {
         nextTaskTitle: String,
         pinnedNoteTitle: String,
         pinnedNoteBody: String,
+        allowSnooze: Boolean = true,
         onSnooze: () -> Unit = {}
     ) {
         if (!canDraw()) return
@@ -109,11 +102,11 @@ class OverlayManager(private val context: Context) {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setPadding(dp(24), dp(42), dp(24), dp(32))
-                setBackgroundColor(Color.parseColor("#F20F1417"))
+                setBackgroundColor(Color.parseColor("#F50F1417"))
             }
 
             root.addView(TextView(context).apply {
-                text = "MINDFUL PAUSE"
+                text = if (allowSnooze) "MINDFUL PAUSE" else "EXTREME FOCUS SHIELD"
                 setTextColor(Color.parseColor("#E5857B"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -140,39 +133,40 @@ class OverlayManager(private val context: Context) {
 
             root.addView(spacer(dp(22)))
 
-            // Next upcoming task card
-            root.addView(infoCard(
-                label = "NEXT STUDY REMINDER",
-                labelColor = "#E8B86D",
-                title = nextTaskTitle,
-                body = ""
-            ))
-
+            root.addView(
+                infoCard(
+                    label = "NEXT STUDY REMINDER",
+                    labelColor = "#E8B86D",
+                    title = nextTaskTitle,
+                    body = ""
+                )
+            )
             root.addView(spacer(dp(12)))
-
-            // Pinned study note card
-            root.addView(infoCard(
-                label = "PINNED STUDY NOTE",
-                labelColor = "#86C7A3",
-                title = pinnedNoteTitle,
-                body = pinnedNoteBody
-            ))
+            root.addView(
+                infoCard(
+                    label = "PINNED STUDY NOTE",
+                    labelColor = "#86C7A3",
+                    title = pinnedNoteTitle,
+                    body = pinnedNoteBody
+                )
+            )
 
             root.addView(spacer(dp(22)))
 
-            // Breathing prompt text
             val breathLabel = TextView(context).apply {
-                text = "Take a slow breath… Inhale (10s)"
+                text = if (allowSnooze) {
+                    "Take a slow breath… Inhale (10s)"
+                } else {
+                    "Zero-bypass lock active. Return to your study focus."
+                }
                 setTextColor(Color.parseColor("#7FB6C4"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
             }
             root.addView(breathLabel)
-
             root.addView(spacer(dp(18)))
 
-            // Primary CTA: Close & Study Now
             val primaryBtn = Button(context).apply {
                 text = "Close & Study Now"
                 isAllCaps = false
@@ -192,45 +186,49 @@ class OverlayManager(private val context: Context) {
             }
             root.addView(primaryBtn)
 
-            root.addView(spacer(dp(10)))
-
-            // Secondary button unlocked after 10-second breathing countdown
-            val snoozeBtn = Button(context).apply {
-                text = "Snooze 5 mins (10s)"
-                isAllCaps = false
-                isEnabled = false
-                alpha = 0.55f
-                setTextColor(Color.parseColor("#E8EEF1"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                background = roundedBg(Color.parseColor("#1F2A31"), dp(14).toFloat(), Color.parseColor("#34434D"), dp(1))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-                setOnClickListener {
-                    onSnooze()
-                    dismiss()
+            if (allowSnooze) {
+                root.addView(spacer(dp(10)))
+                val snoozeBtn = Button(context).apply {
+                    text = "Snooze 5 mins (10s)"
+                    isAllCaps = false
+                    isEnabled = false
+                    alpha = 0.55f
+                    setTextColor(Color.parseColor("#E8EEF1"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    background = roundedBg(Color.parseColor("#1F2A31"), dp(14).toFloat(), Color.parseColor("#34434D"), dp(1))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    setOnClickListener {
+                        onSnooze()
+                        dismiss()
+                    }
                 }
+                root.addView(snoozeBtn)
+
+                activeTimer = object : CountDownTimer(10_000L, 1_000L) {
+                    override fun onTick(millisUntilFinished: Long) {
+                        val secs = ((millisUntilFinished + 999) / 1000).toInt().coerceAtLeast(1)
+                        val cue = if (secs > 5) {
+                            "Inhale slowly through your nose…"
+                        } else {
+                            "Exhale gently and relax your eyes…"
+                        }
+                        breathLabel.text = "$cue (${secs}s)"
+                        snoozeBtn.text = "Snooze 5 mins (${secs}s)"
+                    }
+
+                    override fun onFinish() {
+                        breathLabel.text = "Ready to choose intentionally."
+                        snoozeBtn.isEnabled = true
+                        snoozeBtn.alpha = 1f
+                        snoozeBtn.text = "Snooze 5 mins"
+                    }
+                }.start()
             }
-            root.addView(snoozeBtn)
 
             addViewSafely(root, fullScreenParams())
-
-            activeTimer = object : CountDownTimer(10_000L, 1_000L) {
-                override fun onTick(millisUntilFinished: Long) {
-                    val secs = ((millisUntilFinished + 999) / 1000).toInt().coerceAtLeast(1)
-                    val cue = if (secs > 5) "Inhale slowly through your nose…" else "Exhale gently and relax your eyes…"
-                    breathLabel.text = "$cue (${secs}s)"
-                    snoozeBtn.text = "Snooze 5 mins (${secs}s)"
-                }
-
-                override fun onFinish() {
-                    breathLabel.text = "Ready to choose intentionally."
-                    snoozeBtn.isEnabled = true
-                    snoozeBtn.alpha = 1f
-                    snoozeBtn.text = "Snooze 5 mins"
-                }
-            }.start()
         }
     }
 
@@ -270,9 +268,7 @@ class OverlayManager(private val context: Context) {
 
             card.addView(spacer(dp(12)))
 
-            val btnRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
+            val btnRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             val dismissBtn = Button(context).apply {
                 text = "Later"
                 isAllCaps = false
@@ -315,7 +311,15 @@ class OverlayManager(private val context: Context) {
         }
     }
 
-    fun showStrictStudyBlock(appName: String, reason: String) {
+    fun showStrictStudyBlock(
+        appName: String,
+        reason: String,
+        allowSnooze: Boolean = false,
+        isExtreme: Boolean = false,
+        remainingLabel: String? = null,
+        pinnedNoteTitle: String? = null,
+        pinnedNoteBody: String? = null
+    ) {
         if (!canDraw()) return
         mainHandler.post {
             dismissInternal()
@@ -323,13 +327,13 @@ class OverlayManager(private val context: Context) {
             val root = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(28), dp(42), dp(28), dp(42))
-                setBackgroundColor(Color.parseColor("#FA0F1417"))
+                setPadding(dp(26), dp(42), dp(26), dp(42))
+                setBackgroundColor(Color.parseColor("#FC0F1417"))
             }
 
             root.addView(TextView(context).apply {
-                text = "STRICT GUARD ACTIVE"
-                setTextColor(Color.parseColor("#86C7A3"))
+                text = if (isExtreme) "EXTREME FOCUS SHIELD" else "STRICT GUARD ACTIVE"
+                setTextColor(Color.parseColor(if (isExtreme) "#E5857B" else "#86C7A3"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
                 letterSpacing = 0.14f
@@ -337,20 +341,43 @@ class OverlayManager(private val context: Context) {
             })
             root.addView(spacer(dp(12)))
             root.addView(TextView(context).apply {
-                text = "$appName is paused"
+                text = "$appName is locked"
                 setTextColor(Color.parseColor("#E8EEF1"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
             })
+            if (!remainingLabel.isNullOrBlank()) {
+                root.addView(spacer(dp(6)))
+                root.addView(TextView(context).apply {
+                    text = remainingLabel
+                    setTextColor(Color.parseColor("#E8B86D"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                })
+            }
             root.addView(spacer(dp(8)))
             root.addView(TextView(context).apply {
                 text = reason
                 setTextColor(Color.parseColor("#9BAAB3"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 gravity = Gravity.CENTER
             })
-            root.addView(spacer(dp(28)))
+
+            if (!pinnedNoteTitle.isNullOrBlank()) {
+                root.addView(spacer(dp(18)))
+                root.addView(
+                    infoCard(
+                        label = "PINNED STUDY NOTE",
+                        labelColor = "#86C7A3",
+                        title = pinnedNoteTitle,
+                        body = pinnedNoteBody.orEmpty()
+                    )
+                )
+            }
+
+            root.addView(spacer(dp(24)))
 
             val backBtn = Button(context).apply {
                 text = "Return to FocusGuard"
@@ -370,7 +397,105 @@ class OverlayManager(private val context: Context) {
             }
             root.addView(backBtn)
 
+            if (allowSnooze && !isExtreme) {
+                root.addView(spacer(dp(10)))
+                root.addView(Button(context).apply {
+                    text = "Dismiss"
+                    isAllCaps = false
+                    setTextColor(Color.parseColor("#9BAAB3"))
+                    background = roundedBg(Color.parseColor("#1F2A31"), dp(14).toFloat())
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    setOnClickListener { dismiss() }
+                })
+            }
+
             addViewSafely(root, fullScreenParams())
+        }
+    }
+
+    fun showEarSafetyOverlay(
+        title: String,
+        message: String,
+        isDanger: Boolean,
+        showBluetoothDisconnect: Boolean = true
+    ) {
+        if (!canDraw()) return
+        mainHandler.post {
+            dismissInternal()
+
+            val accentHex = if (isDanger) "#E5857B" else "#E8B86D"
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(18), dp(20), dp(18))
+                background = roundedBg(Color.parseColor("#F7171F24"), dp(22).toFloat(), Color.parseColor(accentHex), dp(2))
+                elevation = dp(12).toFloat()
+            }
+
+            card.addView(TextView(context).apply {
+                text = if (isDanger) "HEARING RISK WARNING" else "WHO 60/60 EAR REST"
+                setTextColor(Color.parseColor(accentHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.12f
+            })
+            card.addView(spacer(dp(6)))
+            card.addView(TextView(context).apply {
+                text = title
+                setTextColor(Color.parseColor("#E8EEF1"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            card.addView(spacer(dp(4)))
+            card.addView(TextView(context).apply {
+                text = message
+                setTextColor(Color.parseColor("#9BAAB3"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            })
+            card.addView(spacer(dp(14)))
+
+            val btnRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            if (showBluetoothDisconnect) {
+                btnRow.addView(Button(context).apply {
+                    text = "Open Bluetooth Settings"
+                    isAllCaps = false
+                    setTextColor(Color.parseColor("#E8EEF1"))
+                    background = roundedBg(Color.parseColor("#1F2A31"), dp(12).toFloat())
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f).apply {
+                        rightMargin = dp(8)
+                    }
+                    setOnClickListener {
+                        dismiss()
+                        PermissionHelper.launchSafely(context, PermissionHelper.bluetoothSettingsIntent())
+                    }
+                })
+            }
+            btnRow.addView(Button(context).apply {
+                text = "Got it"
+                isAllCaps = false
+                setTextColor(Color.parseColor("#0B291C"))
+                typeface = Typeface.DEFAULT_BOLD
+                background = roundedBg(Color.parseColor("#86C7A3"), dp(12).toFloat())
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f)
+                setOnClickListener { dismiss() }
+            })
+            card.addView(btnRow)
+
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = dp(56)
+                horizontalMargin = 0.04f
+            }
+
+            addViewSafely(card, params)
         }
     }
 
@@ -413,7 +538,7 @@ class OverlayManager(private val context: Context) {
 
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             listOf(5, 10, 15).forEachIndexed { idx, mins ->
-                val btn = Button(context).apply {
+                row.addView(Button(context).apply {
                     text = "${mins}m"
                     isAllCaps = false
                     setTextColor(Color.parseColor("#0B291C"))
@@ -426,13 +551,12 @@ class OverlayManager(private val context: Context) {
                         onDurationPicked(mins)
                         dismiss()
                     }
-                }
-                row.addView(btn)
+                })
             }
             card.addView(row)
             card.addView(spacer(dp(10)))
 
-            val cancelBtn = Button(context).apply {
+            card.addView(Button(context).apply {
                 text = "Nevermind — Open FocusGuard"
                 isAllCaps = false
                 setTextColor(Color.parseColor("#E8EEF1"))
@@ -445,8 +569,7 @@ class OverlayManager(private val context: Context) {
                     dismiss()
                     openFocusGuard("home")
                 }
-            }
-            card.addView(cancelBtn)
+            })
             root.addView(card)
 
             addViewSafely(root, fullScreenParams())
@@ -461,16 +584,27 @@ class OverlayManager(private val context: Context) {
         runCatching { context.startActivity(intent) }
     }
 
+    private fun scheduleAutoDismiss(delayMillis: Long) {
+        val runnable = Runnable { dismissInternal() }
+        autoDismissRunnable = runnable
+        mainHandler.postDelayed(runnable, delayMillis)
+    }
+
     private fun dismissInternal() {
         activeTimer?.cancel()
         activeTimer = null
         autoDismissRunnable?.let { mainHandler.removeCallbacks(it) }
         autoDismissRunnable = null
-        currentView?.let { runCatching { windowManager.removeView(it) } }
+        currentView?.let { view ->
+            if (view.isAttachedToWindow) {
+                runCatching { windowManager.removeView(view) }
+            }
+        }
         currentView = null
     }
 
     private fun addViewSafely(view: View, params: WindowManager.LayoutParams) {
+        if (!canDraw()) return
         runCatching {
             windowManager.addView(view, params)
             currentView = view

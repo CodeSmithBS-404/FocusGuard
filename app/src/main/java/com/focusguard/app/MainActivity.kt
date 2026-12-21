@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
@@ -18,9 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.focusguard.app.core.notifications.NotificationHelper
+import com.focusguard.app.core.permissions.PermissionHelper
+import com.focusguard.app.service.UsageMonitorService
 import com.focusguard.app.ui.navigation.FocusGuardNavHost
 import com.focusguard.app.ui.theme.FocusGuardTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -55,6 +61,15 @@ class MainActivity : ComponentActivity() {
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 } else {
+                    LaunchedEffect(loadedSettings.onboardingCompleted, loadedSettings.monitorServiceEnabled) {
+                        if (loadedSettings.onboardingCompleted &&
+                            loadedSettings.monitorServiceEnabled &&
+                            PermissionHelper.hasUsageAccess(this@MainActivity)
+                        ) {
+                            UsageMonitorService.start(this@MainActivity)
+                        }
+                    }
+
                     FocusGuardNavHost(
                         container = container,
                         onboardingCompleted = loadedSettings.onboardingCompleted,
@@ -62,6 +77,23 @@ class MainActivity : ComponentActivity() {
                         onDestinationConsumed = { pendingDestination.value = null }
                     )
                 }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val container = (application as FocusGuardApplication).container
+        container.headphoneMonitor.start()
+        container.headphoneMonitor.refreshState(enforceVolumeRules = false)
+        lifecycleScope.launch {
+            container.usageHistoryRepository.syncFromSystem()
+            val settings = container.preferencesRepository.settings.first()
+            if (settings.onboardingCompleted &&
+                settings.monitorServiceEnabled &&
+                PermissionHelper.hasUsageAccess(this@MainActivity)
+            ) {
+                UsageMonitorService.start(this@MainActivity)
             }
         }
     }

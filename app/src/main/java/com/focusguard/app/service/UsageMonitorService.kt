@@ -2,8 +2,10 @@ package com.focusguard.app.service
 
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.PowerManager
@@ -15,10 +17,20 @@ import com.focusguard.app.core.notifications.NotificationHelper
 import com.focusguard.app.core.permissions.PermissionHelper
 import com.focusguard.app.data.local.entity.UsageLogType
 import com.focusguard.app.domain.alarm.TaskReminderReceiver
+import com.focusguard.app.domain.ear.EarAction
+import com.focusguard.app.domain.ear.EarSafetyEngine
+import com.focusguard.app.domain.extreme.ExtremeSafetyPolicy
+import com.focusguard.app.domain.history.RawEventType
+import com.focusguard.app.domain.history.RawUsageEvent
+import com.focusguard.app.domain.history.UsageHistoryAggregator
+import com.focusguard.app.domain.monitor.LiveMonitorBridge
 import com.focusguard.app.domain.monitor.MonitorAction
 import com.focusguard.app.domain.monitor.SessionTracker
+import com.focusguard.app.domain.rewards.StudyUnlockEngine
+import com.focusguard.app.widget.FocusGuardWidgetProvider
 import com.focusguard.app.worker.BedtimeGuardWorker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,23 +39,78 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.LocalTime
+import java.util.concurrent.TimeUnit
 
 class UsageMonitorService : LifecycleService() {
 
     private val sessionTracker = SessionTracker()
-    private var lastForegroundPackage: String? = null
+    private val earSafetyEngine = EarSafetyEngine()
+
+    @Volatile
+    private var isScreenInteractive: Boolean = true
+    @Volatile
+    private var currentForegroundPackage: String? = null
+    private var lastEventPollMillis: Long = 0L
+
     private var pendingScreenOnSeconds: Long = 0L
     private var pendingDistractionSeconds = mutableMapOf<String, Long>()
+    private var pendingEarnedSpentSeconds: Long = 0L
+    private var pendingSafeEarSec: Long = 0L
+    private var pendingCautionEarSec: Long = 0L
+    private var pendingDangerEarSec: Long = 0L
+    private var pendingHighVolAlerts: Boolean = false
+
     private var lastFlushMillis: Long = System.currentTimeMillis()
     private var strictBlockedLastPkg: String? = null
+    private var screenLoopJob: Job? = null
+    private var earLoopJob: Job? = null
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val now = System.currentTimeMillis()
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    isScreenInteractive = false
+                    sessionTracker.onScreenStateChanged(false, now)
+                    currentForegroundPackage = null
+                    strictBlockedLastPkg = null
+                    _activeDistractionApp.value = null
+                    LiveMonitorBridge.update {
+                        it.copy(
+                            isScreenInteractive = false,
+                            currentPackageName = null,
+                            currentAppName = null,
+                            activeDistractionPackage = null,
+                            activeSessionElapsedSeconds = 0L,
+                            lastUpdatedMillis = now
+                        )
+                    }
+                    // Completely stop screen polling when screen is off!
+                    screenLoopJob?.cancel()
+                    screenLoopJob = null
+                    lifecycleScope.launch(Dispatchers.IO) { flushBatchedLogs(now) }
+                }
+
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    isScreenInteractive = true
+                    sessionTracker.onScreenStateChanged(true, now)
+                    LiveMonitorBridge.update {
+                        it.copy(isScreenInteractive = true, lastUpdatedMillis = now)
+                    }
+                    ensureScreenPollingLoop()
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         _isRunning.value = true
+        LiveMonitorBridge.update { it.copy(isServiceRunning = true) }
 
         val notification = NotificationHelper.buildMonitorForegroundNotification(
             context = this,
-            statusText = "Monitoring distraction sessions calmly"
+            statusText = "Protecting focus & ear health calmly"
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -56,15 +123,55 @@ class UsageMonitorService : LifecycleService() {
         }
 
         val container = (application as FocusGuardApplication).container
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        isScreenInteractive = pm.isInteractive
 
-        // Connect scheduled task reminders to immediate overlay when scrolling
+        // Register dynamic screen receiver for zero-polling while screen is off
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
+        // Start callback-driven headphone monitor (works even with screen off!)
+        container.headphoneMonitor.start()
+
+        // Hook instant optional AccessibilityService package updates
+        LiveMonitorBridge.onInstantForegroundChanged = { pkg ->
+            if (pkg != currentForegroundPackage) {
+                lifecycleScope.launch(Dispatchers.IO) { flushBatchedLogs(System.currentTimeMillis()) }
+            }
+            currentForegroundPackage = pkg
+            strictBlockedLastPkg = null
+            lifecycleScope.launch(Dispatchers.IO) {
+                evaluateForeground(deltaSeconds = 0L, source = "Accessibility (Instant)")
+            }
+        }
+
+        // Hook Task Due overlay when scrolling a distraction app
         TaskReminderReceiver.taskDueListener = { title, subject ->
             if (_activeDistractionApp.value != null) {
                 container.overlayManager.showTaskDueOverlay(title, subject)
             }
         }
 
-        startMonitoringLoop()
+        // Sync historical usage immediately on service boot
+        lifecycleScope.launch(Dispatchers.IO) {
+            container.usageHistoryRepository.syncFromSystem()
+        }
+
+        // Prime initial foreground package using a 2-hour lookback
+        if (isScreenInteractive) {
+            primeInitialForeground()
+            ensureScreenPollingLoop()
+        }
+        startEarHealthLoop()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -76,139 +183,421 @@ class UsageMonitorService : LifecycleService() {
         super.onDestroy()
         _isRunning.value = false
         _activeDistractionApp.value = null
+        LiveMonitorBridge.update {
+            it.copy(
+                isServiceRunning = false,
+                activeDistractionPackage = null,
+                detectionSource = "Stopped"
+            )
+        }
+        LiveMonitorBridge.onInstantForegroundChanged = null
         TaskReminderReceiver.taskDueListener = null
+        screenLoopJob?.cancel()
+        earLoopJob?.cancel()
+        runCatching { unregisterReceiver(screenReceiver) }
+        val container = (application as FocusGuardApplication).container
+        container.headphoneMonitor.stop()
     }
 
-    private fun startMonitoringLoop() {
-        val container = (application as FocusGuardApplication).container
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+    private fun primeInitialForeground() {
+        if (!PermissionHelper.hasUsageAccess(this)) return
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val now = System.currentTimeMillis()
+        // 2-hour lookback so an already-open Instagram session is caught immediately
+        val lookbackStart = now - 2 * 60 * 60 * 1000L
+        val events = readRawEvents(usm, lookbackStart, now)
+        currentForegroundPackage = UsageHistoryAggregator.resolveForegroundFromEvents(events, null)
+        lastEventPollMillis = now
+    }
 
-        lifecycleScope.launch(Dispatchers.IO) {
-            val pollSeconds = 4L
-            while (isActive) {
-                delay(pollSeconds * 1000L)
-
-                val interactive = pm.isInteractive
-                val settings = container.preferencesRepository.settings.first()
-
-                // 20-20-20 eye-strain check
-                if (settings.eyeCareEnabled && sessionTracker.onScreenTick(pollSeconds, interactive)) {
-                    NotificationHelper.showEyeCareNotification(this@UsageMonitorService)
+    private fun ensureScreenPollingLoop() {
+        if (screenLoopJob?.isActive == true) return
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        screenLoopJob = lifecycleScope.launch(Dispatchers.IO) {
+            while (isActive && isScreenInteractive && pm.isInteractive) {
+                val activeDistraction = _activeDistractionApp.value != null
+                val usingInstant = LiveMonitorBridge.accessibilityConnected.value
+                // Adaptive smart polling: 2s in distraction app, 5s neutral, 10s heartbeat if instant mode ON
+                val delaySeconds = when {
+                    activeDistraction -> 2L
+                    usingInstant -> 10L
+                    else -> 5L
                 }
+                delay(delaySeconds * 1000L)
 
-                if (!interactive) {
-                    _activeDistractionApp.value = null
-                    strictBlockedLastPkg = null
-                    flushUsageLogs()
-                    continue
-                }
-
-                pendingScreenOnSeconds += pollSeconds
-
-                if (!PermissionHelper.hasUsageAccess(this@UsageMonitorService)) {
-                    continue
-                }
-
-                val now = System.currentTimeMillis()
-                val fgPkg = queryForegroundPackage(usm, now) ?: lastForegroundPackage
-                if (fgPkg != null) {
-                    lastForegroundPackage = fgPkg
-                }
-
-                if (fgPkg == null || fgPkg == packageName) {
-                    _activeDistractionApp.value = null
-                    strictBlockedLastPkg = null
-                    flushUsageLogsIfDue(now)
-                    continue
-                }
-
-                val appLimit = container.appLimitRepository.getAppLimit(fgPkg)
-                if (appLimit == null || !appLimit.isDistractionApp) {
-                    _activeDistractionApp.value = null
-                    strictBlockedLastPkg = null
-                    sessionTracker.pruneExpired(now, settings.cooldownMinutes)
-                    flushUsageLogsIfDue(now)
-                    continue
-                }
-
-                _activeDistractionApp.value = fgPkg
-
-                // Check Strict Study Lock or Bedtime Wind-Down Guard
-                val bedtimeActive = settings.bedtimeGuardEnabled && isBedtimeWindDownNow(
-                    settings.bedtimeHour,
-                    settings.bedtimeMinute
+                if (!pm.isInteractive || !isScreenInteractive) break
+                evaluateForeground(
+                    deltaSeconds = delaySeconds,
+                    source = if (usingInstant) "Accessibility (Instant)" else "UsageEvents (Stateful)"
                 )
-                if (settings.strictStudyLockActive || bedtimeActive) {
-                    if (strictBlockedLastPkg != fgPkg) {
-                        strictBlockedLastPkg = fgPkg
-                        val reason = if (settings.strictStudyLockActive) {
-                            "A Pomodoro focus session is currently active. Stay locked in!"
-                        } else {
-                            "Bedtime wind-down is active to protect your sleep."
-                        }
-                        container.overlayManager.showStrictStudyBlock(appLimit.appName, reason)
-                    }
-                    continue
-                } else {
-                    strictBlockedLastPkg = null
-                }
-
-                pendingDistractionSeconds[fgPkg] = (pendingDistractionSeconds[fgPkg] ?: 0L) + pollSeconds
-                val todaySeconds = container.usageLogRepository.getTodayAppDistractionSeconds(fgPkg) +
-                    (pendingDistractionSeconds[fgPkg] ?: 0L)
-
-                val action = sessionTracker.onDistractionForeground(
-                    packageName = fgPkg,
-                    nowMillis = now,
-                    deltaSeconds = pollSeconds,
-                    softLimitMinutes = appLimit.softLimitMinutes,
-                    hardLimitMinutes = appLimit.hardLimitMinutes,
-                    dailyCapMinutes = appLimit.dailyCapMinutes,
-                    todayTotalSeconds = todaySeconds,
-                    cooldownMinutes = appLimit.cooldownMinutes,
-                    intentionalLaunchEnabled = settings.intentionalLaunchEnabled
-                )
-
-                when (action) {
-                    is MonitorAction.ShowIntentionalLaunch -> {
-                        container.overlayManager.showIntentionalLaunchPrompt(appLimit.appName) { mins ->
-                            sessionTracker.setIntendedLimit(fgPkg, mins)
-                        }
-                    }
-
-                    is MonitorAction.ShowSoftNudge -> {
-                        container.overlayManager.showSoftNudge(appLimit.appName, action.elapsedMinutes)
-                    }
-
-                    is MonitorAction.ShowHardIntervention -> {
-                        val nextTask = container.studyTaskRepository.getNextUpcomingTask()
-                        val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
-                        val reason = if (action.dailyCapReached) {
-                            "Daily cap (${appLimit.dailyCapMinutes}m) reached"
-                        } else {
-                            "Continuous session limit reached"
-                        }
-                        container.overlayManager.showMindfulIntervention(
-                            appName = appLimit.appName,
-                            elapsedMinutes = action.elapsedMinutes,
-                            reasonLabel = reason,
-                            nextTaskTitle = nextTask?.title ?: "No pending study tasks",
-                            pinnedNoteTitle = pinnedNote?.title ?: "Pin a Study Note in FocusGuard",
-                            pinnedNoteBody = pinnedNote?.content
-                                ?: "Use Notes → Pin as Study Focus to pull your goals here.",
-                            onSnooze = {
-                                sessionTracker.snooze(fgPkg, durationMinutes = 5)
-                            }
-                        )
-                    }
-
-                    MonitorAction.None -> Unit
-                }
-
-                flushUsageLogsIfDue(now)
             }
         }
+    }
+
+    private suspend fun evaluateForeground(deltaSeconds: Long, source: String) {
+        val container = (application as FocusGuardApplication).container
+        val now = System.currentTimeMillis()
+        val settings = container.preferencesRepository.settings.first()
+
+        // Auto-expire finished Extreme Mode
+        val extremeActive = if (settings.extremeModeActive && now >= settings.extremeModeEndsAtMillis) {
+            container.preferencesRepository.setExtremeMode(active = false)
+            container.headphoneMonitor.releaseAudioKillSwitch()
+            false
+        } else {
+            settings.extremeModeActive
+        }
+
+        // 20-20-20 eye-strain check
+        if (deltaSeconds > 0L && settings.eyeCareEnabled && sessionTracker.onScreenTick(deltaSeconds, true)) {
+            NotificationHelper.showEyeCareNotification(this@UsageMonitorService)
+        }
+        if (deltaSeconds > 0L) {
+            pendingScreenOnSeconds += deltaSeconds
+        }
+
+        if (!PermissionHelper.hasUsageAccess(this@UsageMonitorService)) {
+            LiveMonitorBridge.update {
+                it.copy(
+                    currentPackageName = null,
+                    currentAppName = "Usage Access Needed",
+                    detectionSource = "Permission missing",
+                    lastUpdatedMillis = now
+                )
+            }
+            return
+        }
+
+        // Stateful event scan from last poll timestamp (never drops an open app!)
+        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val startQuery = if (lastEventPollMillis > 0L && (now - lastEventPollMillis) < 3 * 3600_000L) {
+            lastEventPollMillis - 1000L
+        } else {
+            now - 2 * 60 * 60 * 1000L
+        }
+        val events = readRawEvents(usm, startQuery, now)
+        val resolvedPkg = UsageHistoryAggregator.resolveForegroundFromEvents(events, currentForegroundPackage)
+        lastEventPollMillis = now
+
+        if (resolvedPkg != currentForegroundPackage) {
+            flushBatchedLogs(now)
+            currentForegroundPackage = resolvedPkg
+            strictBlockedLastPkg = null
+        }
+
+        val fgPkg = currentForegroundPackage
+        val resolvedLabel = fgPkg?.let { resolveAppLabel(it, container) }
+
+        LiveMonitorBridge.update {
+            it.copy(
+                isServiceRunning = true,
+                isScreenInteractive = true,
+                currentPackageName = fgPkg,
+                currentAppName = resolvedLabel ?: "Idle / Home",
+                detectionSource = source,
+                lastUpdatedMillis = now
+            )
+        }
+
+        if (fgPkg == null || fgPkg == packageName) {
+            _activeDistractionApp.value = null
+            LiveMonitorBridge.update {
+                it.copy(activeDistractionPackage = null, activeSessionElapsedSeconds = 0L)
+            }
+            flushIfDue(now)
+            return
+        }
+
+        // Always whitelist Dialer, Contacts, SMS, Clock, Emergency & user Study Apps
+        if (ExtremeSafetyPolicy.isAlwaysWhitelisted(fgPkg, packageName, settings.whitelistedStudyApps)) {
+            _activeDistractionApp.value = null
+            strictBlockedLastPkg = null
+            flushIfDue(now)
+            return
+        }
+
+        val appLimit = container.appLimitRepository.getAppLimit(fgPkg)
+        if (appLimit == null || !appLimit.isDistractionApp) {
+            _activeDistractionApp.value = null
+            strictBlockedLastPkg = null
+            sessionTracker.pruneExpired(now, settings.cooldownMinutes)
+            LiveMonitorBridge.update {
+                it.copy(activeDistractionPackage = null, activeSessionElapsedSeconds = 0L)
+            }
+            flushIfDue(now)
+            return
+        }
+
+        _activeDistractionApp.value = fgPkg
+
+        // Priority 1: Extreme Measures Mode (Zero Bypass / Zero Snooze + Optional Audio Kill Switch)
+        if (extremeActive) {
+            if (strictBlockedLastPkg != fgPkg) {
+                strictBlockedLastPkg = fgPkg
+                if (settings.extremeAudioKillEnabled) {
+                    container.headphoneMonitor.activateAudioKillSwitch(durationMillis = 15_000L)
+                }
+                val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
+                val minsLeft = TimeUnit.MILLISECONDS.toMinutes(
+                    (settings.extremeModeEndsAtMillis - now).coerceAtLeast(0L)
+                ).coerceAtLeast(1L)
+                FocusAccessibilityService.sendUserHome()
+                container.overlayManager.showStrictStudyBlock(
+                    appName = appLimit.appName,
+                    reason = "Extreme Mode hard-lock is active. Emergency/Study apps remain unlocked.",
+                    allowSnooze = false,
+                    isExtreme = true,
+                    remainingLabel = "${minsLeft}m remaining",
+                    pinnedNoteTitle = pinnedNote?.title,
+                    pinnedNoteBody = pinnedNote?.content
+                )
+            }
+            return
+        }
+
+        // Priority 2: Study-to-Unlock (Dopamine Swap) Lock when balance == 0
+        if (StudyUnlockEngine.isSocialLockedByBalance(settings.studyToUnlockEnabled, settings.earnedBreakSeconds - pendingEarnedSpentSeconds)) {
+            if (strictBlockedLastPkg != fgPkg) {
+                strictBlockedLastPkg = fgPkg
+                container.overlayManager.showStrictStudyBlock(
+                    appName = appLimit.appName,
+                    reason = "Earned break balance is 0m. Complete a Pomodoro or study task to unlock social time!",
+                    allowSnooze = false,
+                    isExtreme = false
+                )
+            }
+            return
+        }
+
+        // Priority 3: Strict Study Lock (Pomodoro) or Bedtime Wind-Down Guard
+        val bedtimeActive = settings.bedtimeGuardEnabled && isBedtimeWindDownNow(
+            settings.bedtimeHour,
+            settings.bedtimeMinute
+        )
+        if (settings.strictStudyLockActive || bedtimeActive) {
+            if (strictBlockedLastPkg != fgPkg) {
+                strictBlockedLastPkg = fgPkg
+                val reason = if (settings.strictStudyLockActive) {
+                    "A Pomodoro focus session is currently active. Stay locked in!"
+                } else {
+                    "Bedtime wind-down is active to protect your melatonin & deep sleep."
+                }
+                container.overlayManager.showStrictStudyBlock(
+                    appName = appLimit.appName,
+                    reason = reason,
+                    allowSnooze = false,
+                    isExtreme = false
+                )
+            }
+            return
+        } else {
+            strictBlockedLastPkg = null
+        }
+
+        // Track active session duration & Study-to-Unlock spend
+        if (deltaSeconds > 0L) {
+            pendingDistractionSeconds[fgPkg] = (pendingDistractionSeconds[fgPkg] ?: 0L) + deltaSeconds
+            if (settings.studyToUnlockEnabled) {
+                pendingEarnedSpentSeconds += deltaSeconds
+            }
+        }
+
+        val todayHistorySec = container.usageHistoryRepository.snapshot.value.history.todayPerAppSeconds[fgPkg] ?: 0L
+        val todaySeconds = maxOf(
+            todayHistorySec,
+            container.usageLogRepository.getTodayAppDistractionSeconds(fgPkg) +
+                (pendingDistractionSeconds[fgPkg] ?: 0L)
+        )
+
+        val action = sessionTracker.onDistractionForeground(
+            packageName = fgPkg,
+            nowMillis = now,
+            deltaSeconds = deltaSeconds,
+            softLimitMinutes = appLimit.softLimitMinutes,
+            hardLimitMinutes = appLimit.hardLimitMinutes,
+            dailyCapMinutes = appLimit.dailyCapMinutes,
+            todayTotalSeconds = todaySeconds,
+            cooldownMinutes = appLimit.cooldownMinutes,
+            intentionalLaunchEnabled = settings.intentionalLaunchEnabled
+        )
+
+        LiveMonitorBridge.update {
+            it.copy(
+                activeDistractionPackage = fgPkg,
+                activeSessionElapsedSeconds = sessionTracker.getElapsedSeconds(fgPkg)
+            )
+        }
+
+        when (action) {
+            is MonitorAction.ShowIntentionalLaunch -> {
+                container.overlayManager.showIntentionalLaunchPrompt(appLimit.appName) { mins ->
+                    sessionTracker.setIntendedLimit(fgPkg, mins)
+                }
+            }
+
+            is MonitorAction.ShowSoftNudge -> {
+                container.overlayManager.showSoftNudge(appLimit.appName, action.elapsedMinutes)
+            }
+
+            is MonitorAction.ShowHardIntervention -> {
+                val nextTask = container.studyTaskRepository.getNextUpcomingTask()
+                val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
+                val reason = if (action.dailyCapReached) {
+                    "Daily cap (${appLimit.dailyCapMinutes}m) reached"
+                } else {
+                    "Continuous session limit reached"
+                }
+                container.overlayManager.showMindfulIntervention(
+                    appName = appLimit.appName,
+                    elapsedMinutes = action.elapsedMinutes,
+                    reasonLabel = reason,
+                    nextTaskTitle = nextTask?.title ?: "No pending study tasks",
+                    pinnedNoteTitle = pinnedNote?.title ?: "Pin a Study Note in FocusGuard",
+                    pinnedNoteBody = pinnedNote?.content
+                        ?: "Use Notes → Pin as Study Focus to pull your goals here.",
+                    allowSnooze = true,
+                    onSnooze = {
+                        sessionTracker.snooze(fgPkg, durationMinutes = 5)
+                    }
+                )
+            }
+
+            MonitorAction.None -> Unit
+        }
+
+        flushIfDue(now)
+    }
+
+    /**
+     * Lightweight headphone safety loop: ONLY counts exposure when headphones are connected
+     * AND audio is actually playing (works even when screen is off).
+     */
+    private fun startEarHealthLoop() {
+        val container = (application as FocusGuardApplication).container
+        earLoopJob?.cancel()
+        earLoopJob = lifecycleScope.launch(Dispatchers.IO) {
+            val tickSec = 5L
+            while (isActive) {
+                delay(tickSec * 1000L)
+                val settings = container.preferencesRepository.settings.first()
+                container.headphoneMonitor.updateRules(
+                    autoSafeVolume = settings.autoSafeVolumeEnabled,
+                    safeCapPercent = settings.safeVolumeCapPercent
+                )
+                val audio = container.headphoneMonitor.refreshState(enforceVolumeRules = settings.autoSafeVolumeEnabled)
+
+                if (!settings.earGuardEnabled) continue
+
+                val result = earSafetyEngine.onAudioTick(
+                    nowMillis = System.currentTimeMillis(),
+                    deltaSeconds = tickSec,
+                    headphonesConnected = audio.isHeadphonesConnected,
+                    isAudioPlaying = audio.isAudioPlaying,
+                    volumePercent = audio.volumePercent,
+                    extremeEarGuardEnabled = settings.extremeEarGuardEnabled,
+                    forceCooldownEnabled = settings.forceEarRestCooldownEnabled
+                )
+                container.headphoneMonitor.updateContinuousMinutes((result.continuousListeningSec / 60L).toInt())
+
+                pendingSafeEarSec += result.safeDeltaSec
+                pendingCautionEarSec += result.cautionDeltaSec
+                pendingDangerEarSec += result.dangerDeltaSec
+
+                when (val earAction = result.action) {
+                    is EarAction.HighVolumeWarning -> {
+                        pendingHighVolAlerts = true
+                        val msg = "Listening at ${earAction.volumePercent}% volume risks hearing strain. Lower below 60%."
+                        NotificationHelper.showEarHealthNotification(
+                            this@UsageMonitorService,
+                            "High Volume Hearing Risk",
+                            msg
+                        )
+                        if (isScreenInteractive) {
+                            container.overlayManager.showEarSafetyOverlay(
+                                title = "Volume at ${earAction.volumePercent}%",
+                                message = msg,
+                                isDanger = true,
+                                showBluetoothDisconnect = audio.isHeadphonesConnected
+                            )
+                        }
+                    }
+
+                    is EarAction.EarRestBreakAlert -> {
+                        container.soundscapeEngine.pauseForEarRest()
+                        val msg = "You've listened continuously for ${earAction.continuousMinutes}m. Take a 10-minute quiet break (WHO 60/60 rule)."
+                        NotificationHelper.showEarHealthNotification(
+                            this@UsageMonitorService,
+                            "Ear Rest Break Recommended",
+                            msg
+                        )
+                        if (isScreenInteractive) {
+                            container.overlayManager.showEarSafetyOverlay(
+                                title = "${earAction.continuousMinutes}m Continuous Listening",
+                                message = msg,
+                                isDanger = false,
+                                showBluetoothDisconnect = audio.isHeadphonesConnected
+                            )
+                        }
+                    }
+
+                    is EarAction.ForceEarCooldownCutoff -> {
+                        pendingHighVolAlerts = true
+                        container.soundscapeEngine.pauseForEarRest()
+                        val cooldownMillis = earAction.cooldownMinutes * 60_000L
+                        container.preferencesRepository.setEarRestEndsAt(
+                            System.currentTimeMillis() + cooldownMillis
+                        )
+                        container.headphoneMonitor.activateAudioKillSwitch(cooldownMillis)
+                        NotificationHelper.showEarHealthNotification(
+                            this@UsageMonitorService,
+                            "10-Min Ear Rest Cutoff Active",
+                            earAction.reason
+                        )
+                        if (isScreenInteractive) {
+                            container.overlayManager.showEarSafetyOverlay(
+                                title = "Audio Paused for Ear Rest",
+                                message = earAction.reason,
+                                isDanger = true,
+                                showBluetoothDisconnect = audio.isHeadphonesConnected
+                            )
+                        }
+                    }
+
+                    EarAction.None -> Unit
+                }
+
+                flushIfDue(System.currentTimeMillis())
+            }
+        }
+    }
+
+    private fun readRawEvents(usm: UsageStatsManager, startMillis: Long, endMillis: Long): List<RawUsageEvent> {
+        val list = ArrayList<RawUsageEvent>(32)
+        runCatching {
+            val events = usm.queryEvents(startMillis, endMillis)
+            val event = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                val mapped = when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> RawEventType.ACTIVITY_RESUMED
+                    UsageEvents.Event.ACTIVITY_PAUSED -> RawEventType.ACTIVITY_PAUSED
+                    UsageEvents.Event.ACTIVITY_STOPPED -> RawEventType.ACTIVITY_STOPPED
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE -> RawEventType.SCREEN_NON_INTERACTIVE
+                    else -> null
+                } ?: continue
+                val pkg = event.packageName ?: continue
+                list.add(RawUsageEvent(pkg, mapped, event.timeStamp))
+            }
+        }
+        return list
+    }
+
+    private suspend fun resolveAppLabel(packageName: String, container: com.focusguard.app.core.di.AppContainer): String {
+        container.appLimitRepository.getAppLimit(packageName)?.appName?.let { return it }
+        return runCatching {
+            val info = packageManager.getApplicationInfo(packageName, 0)
+            packageManager.getApplicationLabel(info).toString()
+        }.getOrDefault(packageName.substringAfterLast('.'))
     }
 
     private fun isBedtimeWindDownNow(bedtimeHour: Int, bedtimeMinute: Int): Boolean {
@@ -217,51 +606,50 @@ class UsageMonitorService : LifecycleService() {
         return BedtimeGuardWorker.isWithinWindDownWindow(LocalTime.now(), start, bedtime)
     }
 
-    private fun queryForegroundPackage(usm: UsageStatsManager, now: Long): String? {
-        val events = usm.queryEvents(now - 12_000L, now)
-        val event = UsageEvents.Event()
-        var latestPkg: String? = null
-        var latestTime = 0L
-
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED &&
-                event.timeStamp >= latestTime
-            ) {
-                latestTime = event.timeStamp
-                latestPkg = event.packageName
-            }
-        }
-        return latestPkg
-    }
-
-    private suspend fun flushUsageLogsIfDue(now: Long) {
-        if (now - lastFlushMillis >= 30_000L) {
-            flushUsageLogs()
-            lastFlushMillis = now
+    private suspend fun flushIfDue(now: Long) {
+        if (now - lastFlushMillis >= 60_000L) {
+            flushBatchedLogs(now)
         }
     }
 
-    private suspend fun flushUsageLogs() {
+    private suspend fun flushBatchedLogs(now: Long) {
+        lastFlushMillis = now
         val container = (application as FocusGuardApplication).container
+
         if (pendingScreenOnSeconds > 0L) {
-            container.usageLogRepository.recordUsage(
-                packageName = "screen_total",
-                durationSeconds = pendingScreenOnSeconds,
-                logType = UsageLogType.SCREEN_ON
-            )
+            val sec = pendingScreenOnSeconds
             pendingScreenOnSeconds = 0L
+            container.usageLogRepository.recordUsage("screen_total", sec, UsageLogType.SCREEN_ON)
         }
         if (pendingDistractionSeconds.isNotEmpty()) {
             val snapshot = pendingDistractionSeconds.toMap()
             pendingDistractionSeconds.clear()
             snapshot.forEach { (pkg, secs) ->
-                container.usageLogRepository.recordUsage(
-                    packageName = pkg,
-                    durationSeconds = secs,
-                    logType = UsageLogType.DISTRACTION
-                )
+                container.usageLogRepository.recordUsage(pkg, secs, UsageLogType.DISTRACTION)
             }
+        }
+        if (pendingEarnedSpentSeconds > 0L) {
+            val spent = pendingEarnedSpentSeconds
+            pendingEarnedSpentSeconds = 0L
+            container.preferencesRepository.adjustEarnedBreakSeconds(-spent)
+        }
+        if (pendingSafeEarSec > 0L || pendingCautionEarSec > 0L || pendingDangerEarSec > 0L || pendingHighVolAlerts) {
+            val s = pendingSafeEarSec
+            val c = pendingCautionEarSec
+            val d = pendingDangerEarSec
+            val alert = pendingHighVolAlerts
+            pendingSafeEarSec = 0L
+            pendingCautionEarSec = 0L
+            pendingDangerEarSec = 0L
+            pendingHighVolAlerts = false
+            container.earHealthRepository.addListeningDelta(
+                safeDeltaSec = s,
+                cautionDeltaSec = c,
+                dangerDeltaSec = d,
+                continuousSessionSec = earSafetyEngine.getContinuousMinutes() * 60L,
+                highVolumeAlertTriggered = alert
+            )
+            FocusGuardWidgetProvider.refreshAll(this)
         }
     }
 

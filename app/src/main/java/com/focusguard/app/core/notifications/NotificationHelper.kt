@@ -19,13 +19,14 @@ object NotificationHelper {
     const val CHANNEL_MONITOR = "focusguard_monitor"
     const val CHANNEL_REMINDERS = "focusguard_reminders"
     const val CHANNEL_EYE_CARE = "focusguard_eye_care"
+    const val CHANNEL_EAR_HEALTH = "focusguard_ear_health"
     const val CHANNEL_BEDTIME = "focusguard_bedtime"
 
     const val EXTRA_NAV_DESTINATION = "extra_nav_destination"
-    const val ACTION_START_EYE_BREAK = "com.focusguard.app.ACTION_START_EYE_BREAK"
 
     const val NOTIF_ID_MONITOR = 1001
     const val NOTIF_ID_EYE_CARE = 2001
+    const val NOTIF_ID_EAR_HEALTH = 2501
     const val NOTIF_ID_BEDTIME = 3001
     const val NOTIF_ID_POMODORO = 4001
 
@@ -34,10 +35,10 @@ object NotificationHelper {
 
         val monitorChannel = NotificationChannel(
             CHANNEL_MONITOR,
-            "Usage Monitor",
+            "Usage & Ear Monitor",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Keeps FocusGuard's anti-doomscroll session monitor active."
+            description = "Keeps FocusGuard's anti-doomscroll and headphone safety monitor active."
             setShowBadge(false)
         }
 
@@ -58,6 +59,15 @@ object NotificationHelper {
             description = "Doctor-recommended eye rest reminders every 20 minutes of screen time."
         }
 
+        val earHealthChannel = NotificationChannel(
+            CHANNEL_EAR_HEALTH,
+            "Headphone & Ear Health",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "WHO 60/60 safe listening alerts and high-volume hearing risk warnings."
+            enableVibration(true)
+        }
+
         val bedtimeChannel = NotificationChannel(
             CHANNEL_BEDTIME,
             "Bedtime Wind-Down",
@@ -67,7 +77,7 @@ object NotificationHelper {
         }
 
         manager.createNotificationChannels(
-            listOf(monitorChannel, reminderChannel, eyeCareChannel, bedtimeChannel)
+            listOf(monitorChannel, reminderChannel, eyeCareChannel, earHealthChannel, bedtimeChannel)
         )
     }
 
@@ -181,6 +191,26 @@ object NotificationHelper {
 
         runCatching {
             NotificationManagerCompat.from(context).notify(NOTIF_ID_EYE_CARE, builder.build())
+        }
+    }
+
+    fun showEarHealthNotification(context: Context, title: String, body: String) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_EAR_HEALTH)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setAutoCancel(true)
+            .setContentIntent(createOpenAppPendingIntent(context, "guard", NOTIF_ID_EAR_HEALTH))
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIF_ID_EAR_HEALTH, notification)
         }
     }
 

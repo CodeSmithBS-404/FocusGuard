@@ -176,7 +176,7 @@ fun InsightsScreen(container: AppContainer) {
         ) {
             if (selectedView == 0) {
                 val act = syncedSnapshot.todayActivity
-                val deltaMin = (act.deltaVsYesterdaySeconds / 60L).toInt()
+                val isDownOrSame = act.deltaVsYesterdaySeconds <= 0L
                 val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
 
                 // Daily Summary Header
@@ -186,7 +186,7 @@ fun InsightsScreen(container: AppContainer) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("TOTAL SCREEN TIME TODAY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                             Text(
                                 TodayActivityAggregator.formatDurationCompact(act.totalScreenSecondsToday),
@@ -196,19 +196,20 @@ fun InsightsScreen(container: AppContainer) {
                                 softWrap = false
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .background(
-                                    if (deltaMin <= 0) MaterialTheme.colorScheme.primaryContainer
+                                    if (isDownOrSame) MaterialTheme.colorScheme.primaryContainer
                                     else MaterialTheme.colorScheme.tertiaryContainer
                                 )
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = if (deltaMin <= 0) "↓ ${kotlin.math.abs(deltaMin)}m vs yest" else "↑ ${deltaMin}m vs yest",
+                                text = TodayActivityAggregator.formatDeltaVsYesterday(act.deltaVsYesterdaySeconds),
                                 style = MaterialTheme.typography.labelSmall.merge(TabularNumeralStyle),
-                                color = if (deltaMin <= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                                color = if (isDownOrSame) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -340,7 +341,9 @@ fun InsightsScreen(container: AppContainer) {
                                                 .height(5.dp)
                                                 .clip(RoundedCornerShape(3.dp)),
                                             color = if (app.isDistraction) doomColor else studyColor,
-                                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            gapSize = 0.dp,
+                                            drawStopIndicator = {}
                                         )
                                         Spacer(Modifier.height(3.dp))
                                         Text(
@@ -617,7 +620,7 @@ fun InsightsScreen(container: AppContainer) {
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(104.dp))
         }
     }
 
@@ -726,7 +729,9 @@ private fun VolumeBreakdownBar(label: String, minutes: Int, fraction: Float, col
                 .height(8.dp)
                 .clip(RoundedCornerShape(4.dp)),
             color = color,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            gapSize = 0.dp,
+            drawStopIndicator = {}
         )
     }
 }

@@ -8,6 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.focusguard.app.data.local.dao.AppLimitDao
+import com.focusguard.app.data.local.dao.CachedDailyUsageDao
 import com.focusguard.app.data.local.dao.EarHealthDao
 import com.focusguard.app.data.local.dao.FocusSessionDao
 import com.focusguard.app.data.local.dao.PomodoroPresetDao
@@ -16,6 +17,7 @@ import com.focusguard.app.data.local.dao.StudyNoteDao
 import com.focusguard.app.data.local.dao.StudyTaskDao
 import com.focusguard.app.data.local.dao.UsageLogDao
 import com.focusguard.app.data.local.entity.AppLimitEntity
+import com.focusguard.app.data.local.entity.CachedDailyUsageEntity
 import com.focusguard.app.data.local.entity.ChecklistItem
 import com.focusguard.app.data.local.entity.EarHealthSummaryEntity
 import com.focusguard.app.data.local.entity.FocusSessionEntity
@@ -39,9 +41,10 @@ import kotlinx.coroutines.launch
         EarHealthSummaryEntity::class,
         PomodoroPresetEntity::class,
         FocusSessionEntity::class,
-        ScheduledRoutineEntity::class
+        ScheduledRoutineEntity::class,
+        CachedDailyUsageEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -55,6 +58,7 @@ abstract class FocusGuardDatabase : RoomDatabase() {
     abstract fun pomodoroPresetDao(): PomodoroPresetDao
     abstract fun focusSessionDao(): FocusSessionDao
     abstract fun scheduledRoutineDao(): ScheduledRoutineDao
+    abstract fun cachedDailyUsageDao(): CachedDailyUsageDao
 
     companion object {
         private const val DB_NAME = "focusguard.db"
@@ -146,6 +150,25 @@ abstract class FocusGuardDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `cached_daily_usage` (
+                        `dateKey` TEXT NOT NULL,
+                        `totalScreenSeconds` INTEGER NOT NULL,
+                        `distractionSeconds` INTEGER NOT NULL,
+                        `perAppDistractionJson` TEXT NOT NULL,
+                        `hourlyDistractionJson` TEXT NOT NULL,
+                        `hourlyTotalJson` TEXT NOT NULL,
+                        `cachedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`dateKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: FocusGuardDatabase? = null
 
@@ -156,7 +179,7 @@ abstract class FocusGuardDatabase : RoomDatabase() {
                     FocusGuardDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .addCallback(SeedCallback())
                     .build()
                     .also { INSTANCE = it }

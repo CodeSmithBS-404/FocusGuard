@@ -959,11 +959,11 @@ private fun TasksTabContent(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(top = 8.dp, bottom = 92.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (upcoming.isNotEmpty()) {
-            item {
+            item(key = "upcoming_header", contentType = "section_header") {
                 Text(
                     text = "Upcoming",
                     style = MaterialTheme.typography.labelLarge,
@@ -971,7 +971,7 @@ private fun TasksTabContent(
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
             }
-            items(upcoming, key = { it.id }) { task ->
+            items(upcoming, key = { it.id }, contentType = { "task_card" }) { task ->
                 val dismissState = rememberSwipeToDismissBoxState(
                     confirmValueChange = { value ->
                         if (value == SwipeToDismissBoxValue.StartToEnd) {

@@ -274,14 +274,18 @@ fun HomeScreen(
                         }
                     }
                 }
-                val deltaMin = (state.todayDeltaVsYesterdaySeconds / 60L).toInt()
                 if (state.todayTotalScreenSeconds > 0L) {
                     Spacer(Modifier.height(6.dp))
-                    val arrow = if (deltaMin <= 0) "↓ ${kotlin.math.abs(deltaMin)}m vs yesterday" else "↑ ${deltaMin}m vs yesterday"
+                    val deltaText = com.focusguard.app.domain.history.TodayActivityAggregator.formatDeltaVsYesterday(
+                        state.todayDeltaVsYesterdaySeconds
+                    )
+                    val isDownOrSame = state.todayDeltaVsYesterdaySeconds <= 0L
                     Text(
-                        text = "$arrow · Tap for apps & timeline",
+                        text = "$deltaText · Tap for apps & timeline",
                         style = MaterialTheme.typography.labelSmall.merge(TabularNumeralStyle),
-                        color = if (deltaMin <= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
+                        color = if (isDownOrSame) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -314,7 +318,9 @@ fun HomeScreen(
                         .height(7.dp)
                         .clip(RoundedCornerShape(4.dp)),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {}
                 )
             }
 
@@ -400,53 +406,13 @@ fun HomeScreen(
                 }
             }
 
-            // Quick Focus Card (single-line title, crisp aligned buttons)
-            TonalCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (state.pomodoroState.isRunning) "Focus Active" else "Quick Focus",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${state.pomodoroState.formattedTime} · ${state.currentStreakDays}d streak",
-                            style = MaterialTheme.typography.labelLarge.merge(TabularNumeralStyle),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = viewModel::togglePomodoro,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) {
-                            Icon(
-                                if (state.pomodoroState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (state.pomodoroState.isRunning) "Pause" else "Start", maxLines = 1, softWrap = false)
-                        }
-                        OutlinedButton(onClick = onNavigateToStudy, shape = RoundedCornerShape(14.dp)) {
-                            Text("Open", maxLines = 1, softWrap = false)
-                        }
-                    }
-                }
-            }
+            // Quick Focus Card (isolated 1s timer leaf composable, crisp non-clipping controls)
+            QuickFocusCard(
+                timerManager = container.pomodoroTimerManager,
+                streakDays = state.currentStreakDays,
+                onToggle = viewModel::togglePomodoro,
+                onOpenStudy = onNavigateToStudy
+            )
 
             // 20-20-20 Animated Eye Rest Card
             TonalCard(
@@ -559,7 +525,69 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(104.dp))
+        }
+    }
+}
+
+@Composable
+private fun QuickFocusCard(
+    timerManager: com.focusguard.app.domain.timer.PomodoroTimerManager,
+    streakDays: Int,
+    onToggle: () -> Unit,
+    onOpenStudy: () -> Unit
+) {
+    val pomo by timerManager.state.collectAsStateWithLifecycle()
+    TonalCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (pomo.isRunning) "Focus Active" else "Quick Focus",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${pomo.formattedTime} · ${streakDays}d streak",
+                    style = MaterialTheme.typography.labelLarge.merge(TabularNumeralStyle),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(
+                    onClick = onToggle,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) {
+                    Icon(
+                        if (pomo.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (pomo.isRunning) "Pause" else "Start", maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(
+                    onClick = onOpenStudy,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text("Open", maxLines = 1, softWrap = false)
+                }
+            }
         }
     }
 }

@@ -188,10 +188,10 @@ fun NotesScreen(container: AppContainer) {
             } else {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 88.dp),
+                    contentPadding = PaddingValues(bottom = 104.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(uiState.notes, key = { it.id }) { note ->
+                    items(uiState.notes, key = { it.id }, contentType = { "note_card" }) { note ->
                         NoteCard(
                             note = note,
                             onTogglePin = { viewModel.togglePinFocus(note) },

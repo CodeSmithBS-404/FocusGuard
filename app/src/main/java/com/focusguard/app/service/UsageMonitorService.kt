@@ -258,9 +258,9 @@ class UsageMonitorService : LifecycleService() {
             while (isActive && isScreenInteractive && pm.isInteractive) {
                 val usingInstant = LiveMonitorBridge.accessibilityConnected.value
                 val delaySeconds = when {
-                    _activeDistractionApp.value != null -> 2L
-                    usingInstant -> 10L
-                    else -> 5L
+                    _activeDistractionApp.value != null -> 3L
+                    usingInstant -> 30L
+                    else -> 10L
                 }
                 delay(delaySeconds * 1000L)
                 if (!pm.isInteractive || !isScreenInteractive) break
@@ -739,7 +739,7 @@ class UsageMonitorService : LifecycleService() {
     }
 
     private suspend fun flushIfDue(now: Long) {
-        if (now - lastFlushMillis >= 60_000L) {
+        if (now - lastFlushMillis >= 120_000L) {
             flushBatchedLogs(now)
         }
     }

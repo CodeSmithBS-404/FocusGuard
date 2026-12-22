@@ -160,7 +160,9 @@ fun OnboardingScreen(
                 .height(6.dp)
                 .clip(RoundedCornerShape(3.dp)),
             color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            gapSize = 0.dp,
+            drawStopIndicator = {}
         )
 
         Spacer(Modifier.height(18.dp))

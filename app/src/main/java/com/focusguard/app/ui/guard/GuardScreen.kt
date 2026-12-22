@@ -92,6 +92,7 @@ fun GuardScreen(
     }
 
     var editingApp by remember { mutableStateOf<AppLimitEntity?>(null) }
+    var showUninstalled by remember { mutableStateOf(false) }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("h:mm a") }
     val bedtime = LocalTime.of(settings.bedtimeHour, settings.bedtimeMinute)
     val windDownStart = bedtime.minusMinutes(60)
@@ -100,7 +101,7 @@ fun GuardScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -359,7 +360,11 @@ fun GuardScreen(
             }
         }
 
-        items(uiState.apps, key = { it.packageName }) { app ->
+        items(
+            items = uiState.installedApps.ifEmpty { uiState.apps },
+            key = { it.packageName },
+            contentType = { "tracked_app" }
+        ) { app ->
             TrackedAppCard(
                 app = app,
                 isWhitelisted = app.packageName in settings.whitelistedStudyApps,
@@ -368,7 +373,47 @@ fun GuardScreen(
             )
         }
 
-        item {
+        if (uiState.uninstalledApps.isNotEmpty()) {
+            item(key = "uninstalled_header", contentType = "section_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .clickable { showUninstalled = !showUninstalled }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Not installed (${uiState.uninstalledApps.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (showUninstalled) "Hide" else "Show",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            if (showUninstalled) {
+                items(
+                    items = uiState.uninstalledApps,
+                    key = { "u_${it.packageName}" },
+                    contentType = { "uninstalled_app" }
+                ) { app ->
+                    TrackedAppCard(
+                        app = app,
+                        isWhitelisted = app.packageName in settings.whitelistedStudyApps,
+                        onToggle = { enabled -> viewModel.toggleDistractionApp(app, enabled) },
+                        onClick = { editingApp = app }
+                    )
+                }
+            }
+        }
+
+        item(key = "diagnostics_btn", contentType = "footer") {
             OutlinedButton(
                 onClick = onOpenSettings,
                 modifier = Modifier.fillMaxWidth(),
@@ -379,7 +424,6 @@ fun GuardScreen(
                 Text("Open System Health, Diagnostics & Test Bench")
             }
         }
-        item { Spacer(Modifier.height(14.dp)) }
     }
 
     editingApp?.let { target ->

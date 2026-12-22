@@ -214,12 +214,12 @@ fun SettingsScreen(
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Appearance: 6 Natural Color Theme Variations + Surface Mode Selector
+            // Theme Studio: 10 Surgical Accent Palettes + 4 Surface Modes
             TonalCard {
-                Text("Color Theme Variations", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Text("Theme Studio · 10 Palettes", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Instant live switching. Over-app alert pop-ups always stay calming Forest Green.",
+                    "90/10 neutral canvas with surgical accents. Over-app pop-ups stay dark glass with calming Emerald accent.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -236,20 +236,21 @@ fun SettingsScreen(
                                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                                 val selected = settings.themeAccent == accent
                                 val swatch = previewSwatchColor(accent)
+                                val secondarySwatch = com.focusguard.app.ui.theme.previewSecondarySwatchColor(accent)
 
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
                                         .alpha(if (isDynamicSupported) 1f else 0.45f)
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(
-                                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                                            if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                                             else MaterialTheme.colorScheme.surfaceContainerLow
                                         )
                                         .border(
                                             width = if (selected) 1.5.dp else 1.dp,
                                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                            shape = RoundedCornerShape(16.dp)
+                                            shape = RoundedCornerShape(14.dp)
                                         )
                                         .clickable(enabled = isDynamicSupported) {
                                             scope.launch { container.preferencesRepository.setThemeAccent(accent) }
@@ -257,24 +258,35 @@ fun SettingsScreen(
                                         .padding(horizontal = 10.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(swatch),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (selected) {
-                                            Icon(
-                                                Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
+                                    Box(modifier = Modifier.size(width = 30.dp, height = 22.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .align(Alignment.CenterEnd)
+                                                .clip(CircleShape)
+                                                .background(secondarySwatch.copy(alpha = 0.85f))
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .align(Alignment.CenterStart)
+                                                .clip(CircleShape)
+                                                .border(1.5.dp, MaterialTheme.colorScheme.surfaceContainer, CircleShape)
+                                                .background(swatch),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (selected) {
+                                                Icon(
+                                                    Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
                                         }
                                     }
                                     Spacer(Modifier.width(8.dp))
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             accent.label,
                                             style = MaterialTheme.typography.labelLarge,
@@ -282,7 +294,7 @@ fun SettingsScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            if (isDynamicSupported) accent.description else "Requires Android 12+",
+                                            if (isDynamicSupported) accent.description else "Android 12+ only",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -455,7 +467,7 @@ fun SettingsScreen(
                 )
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(40.dp))
         }
     }
 }

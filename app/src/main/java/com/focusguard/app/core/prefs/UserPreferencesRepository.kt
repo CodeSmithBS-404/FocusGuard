@@ -44,12 +44,16 @@ enum class OverlayBackdropStyle(val label: String) {
 }
 
 enum class ThemeAccent(val label: String, val description: String) {
-    BOTANICAL_SAGE("Botanical Sage", "Eucalyptus green & warm stone"),
-    NORDIC_SLATE("Nordic Slate", "Deep fjord blue & mist teal"),
-    WARM_CLAY_SAND("Warm Clay", "Terracotta, oat & espresso"),
-    FOREST_MOSS("Forest Moss", "Deep woodland pine & olive"),
-    TWILIGHT_LAVENDER("Twilight Lavender", "Soft dusk periwinkle & stone"),
-    DYNAMIC_MATERIAL_YOU("Material You", "Matches wallpaper (Android 12+)")
+    GLACIER_COBALT("Glacier Cobalt", "Obsidian + glacier blue & silver"),
+    MIDNIGHT_INDIGO("Midnight Indigo", "Neutral dark + electric indigo"),
+    WARM_AMBER_SAND("Warm Amber", "Charcoal + golden honey amber"),
+    OCEANIC_TEAL("Oceanic Teal", "Slate + coastal teal & mist"),
+    BOTANICAL_SAGE("Botanical Sage", "Neutral dark + eucalyptus sage"),
+    SUNSET_CORAL("Sunset Coral", "Dark + terracotta coral & peach"),
+    AMETHYST_DUSK("Amethyst Dusk", "Charcoal + refined violet"),
+    MONOCHROME_MINIMAL("Monochrome", "Graphite + crisp white/silver"),
+    ROSE_CHAMPAGNE("Rose Champagne", "Dark + dusty rose & warm gold"),
+    DYNAMIC_MATERIAL_YOU("Material You", "Wallpaper accent (Android 12+)")
 }
 
 enum class SurfaceMode(val label: String) {
@@ -119,7 +123,7 @@ data class GuardSettings(
     val soundscapeMode: SoundscapeMode = SoundscapeMode.OFF,
     val darkThemeEnabled: Boolean = true,
     val surfaceMode: SurfaceMode = SurfaceMode.DARK,
-    val themeAccent: ThemeAccent = ThemeAccent.BOTANICAL_SAGE,
+    val themeAccent: ThemeAccent = ThemeAccent.GLACIER_COBALT,
     val currentStudyStreakDays: Int = 0,
     val longestStudyStreakDays: Int = 0,
     val lastStudyDateKey: String = ""
@@ -199,16 +203,17 @@ class UserPreferencesRepository(private val context: Context) {
             ?.let { runCatching { SurfaceMode.valueOf(it) }.getOrNull() }
             ?: if (legacyDark) SurfaceMode.DARK else SurfaceMode.LIGHT
 
-        // Gracefully migrate retired Crimson/Red/Amber/Sapphire enum values to Botanical Sage defaults
+        // Gracefully migrate legacy palette names to Glacier Cobalt (neutral obsidian + surgical accent)
         val resolvedAccent = prefs[Keys.THEME_ACCENT]?.let { raw ->
             when (raw) {
-                "CRIMSON_RED", "RED" -> ThemeAccent.BOTANICAL_SAGE
-                "EMERALD_MINT" -> ThemeAccent.FOREST_MOSS
-                "WARM_AMBER" -> ThemeAccent.WARM_CLAY_SAND
-                "SAPPHIRE_BLUE" -> ThemeAccent.NORDIC_SLATE
-                else -> runCatching { ThemeAccent.valueOf(raw) }.getOrNull() ?: ThemeAccent.BOTANICAL_SAGE
+                "CRIMSON_RED", "RED" -> ThemeAccent.SUNSET_CORAL
+                "EMERALD_MINT", "FOREST_MOSS" -> ThemeAccent.BOTANICAL_SAGE
+                "WARM_AMBER", "WARM_CLAY_SAND" -> ThemeAccent.WARM_AMBER_SAND
+                "SAPPHIRE_BLUE", "NORDIC_SLATE" -> ThemeAccent.GLACIER_COBALT
+                "TWILIGHT_LAVENDER" -> ThemeAccent.AMETHYST_DUSK
+                else -> runCatching { ThemeAccent.valueOf(raw) }.getOrNull() ?: ThemeAccent.GLACIER_COBALT
             }
-        } ?: ThemeAccent.BOTANICAL_SAGE
+        } ?: ThemeAccent.GLACIER_COBALT
 
         // Gracefully migrate retired backdrop style names to Frosted Pine
         val resolvedBackdrop = prefs[Keys.OVERLAY_BACKDROP_STYLE]?.let { raw ->

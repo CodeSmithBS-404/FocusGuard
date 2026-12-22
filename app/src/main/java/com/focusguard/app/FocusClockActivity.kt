@@ -93,7 +93,7 @@ class FocusClockActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
 
             val surfaceMode = settings?.surfaceMode ?: SurfaceMode.AMOLED_BLACK
-            val accent = settings?.themeAccent ?: ThemeAccent.BOTANICAL_SAGE
+            val accent = settings?.themeAccent ?: ThemeAccent.GLACIER_COBALT
             val autoDimEnabled = settings?.pomodoroDeskAutoDim ?: true
             val soundscape = settings?.soundscapeMode ?: SoundscapeMode.OFF
 
@@ -226,7 +226,9 @@ class FocusClockActivity : ComponentActivity() {
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp)),
                             color = ringColor.copy(alpha = if (isDimmed) 0.55f else 1f),
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
+                            gapSize = 0.dp,
+                            drawStopIndicator = {}
                         )
 
                         Spacer(Modifier.height(10.dp))
@@ -237,7 +239,7 @@ class FocusClockActivity : ComponentActivity() {
                         )
                     }
 
-                    // Auto-fading bottom controls
+                    // Auto-fading bottom controls — balanced widths so all 4 controls fit crisply
                     AnimatedVisibility(
                         visible = controlsVisible,
                         enter = fadeIn(),
@@ -245,7 +247,7 @@ class FocusClockActivity : ComponentActivity() {
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 32.dp)
+                            .padding(horizontal = 20.dp, vertical = 32.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -261,6 +263,8 @@ class FocusClockActivity : ComponentActivity() {
                                         container.pomodoroTimerManager.startOrResume()
                                     }
                                 },
+                                modifier = Modifier.height(48.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = ringColor,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
@@ -269,10 +273,11 @@ class FocusClockActivity : ComponentActivity() {
                             ) {
                                 Icon(
                                     if (pomo.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (pomo.isRunning) "Pause" else "Resume"
+                                    contentDescription = if (pomo.isRunning) "Pause" else "Resume",
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (pomo.isRunning) "Pause" else "Resume", maxLines = 1)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (pomo.isRunning) "Pause" else "Resume", maxLines = 1, softWrap = false)
                             }
 
                             OutlinedButton(
@@ -280,13 +285,16 @@ class FocusClockActivity : ComponentActivity() {
                                     interactionTick += 1
                                     container.pomodoroTimerManager.extendFiveMinutes()
                                 },
+                                modifier = Modifier.height(48.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 shape = RoundedCornerShape(16.dp)
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("5m", maxLines = 1)
+                                Spacer(Modifier.width(2.dp))
+                                Text("5m", maxLines = 1, softWrap = false)
                             }
 
-                            OutlinedButton(
+                            androidx.compose.material3.FilledTonalIconButton(
                                 onClick = {
                                     interactionTick += 1
                                     val next = when (soundscape) {
@@ -297,21 +305,34 @@ class FocusClockActivity : ComponentActivity() {
                                     container.soundscapeEngine.setMode(next)
                                     scope.launch { container.preferencesRepository.setSoundscapeMode(next) }
                                 },
-                                shape = RoundedCornerShape(16.dp)
+                                modifier = Modifier.size(48.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (soundscape != SoundscapeMode.OFF) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                                )
                             ) {
                                 Icon(
                                     Icons.Rounded.MusicNote,
                                     contentDescription = "Cycle soundscape",
                                     tint = if (soundscape != SoundscapeMode.OFF) ringColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
 
-                            OutlinedButton(
+                            androidx.compose.material3.FilledTonalIconButton(
                                 onClick = { finish() },
-                                shape = RoundedCornerShape(16.dp)
+                                modifier = Modifier.size(48.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                )
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Exit Desk Clock", modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Exit Desk Clock",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                         }
                     }

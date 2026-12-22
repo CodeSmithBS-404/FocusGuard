@@ -1,4 +1,4 @@
-name: Build FocusGuard Debug APK
+name: Build FocusGuard Release APK
 
 on:
   push:
@@ -67,18 +67,18 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
-      - name: Run Unit Tests & Build Debug APK
+      - name: Run Unit Tests, Lint & Build R8 Release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon --stacktrace
+        run: ./gradlew testDebugUnitTest lintDebug assembleRelease --no-daemon --stacktrace
 
-      - name: Rename APK & Print Signing SHA-256 Fingerprint
+      - name: Rename Release APK & Print Signing SHA-256 Fingerprint
         run: |
           mkdir -p dist
           APK_PATH="dist/${{ steps.version.outputs.apk_name }}"
-          cp app/build/outputs/apk/debug/app-debug.apk "$APK_PATH"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_PATH"
           ls -lh "$APK_PATH"
           APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)
           echo "=== APK SIGNING CERTIFICATE FINGERPRINT ==="

@@ -45,6 +45,7 @@ data class ActivitySessionEntry(
 data class TodayActivitySummary(
     val totalScreenSecondsToday: Long = 0L,
     val yesterdayScreenSeconds: Long = 0L,
+    val yesterdayScreenSecondsSameTimeOfDay: Long = 0L,
     val unlockCount: Int = 0,
     val totalAppOpens: Int = 0,
     val hourlyScreenSeconds: List<Long> = List(24) { 0L },
@@ -52,16 +53,38 @@ data class TodayActivitySummary(
     val timeline: List<ActivitySessionEntry> = emptyList()
 ) {
     val deltaVsYesterdaySeconds: Long
-        get() = totalScreenSecondsToday - yesterdayScreenSeconds
+        get() = totalScreenSecondsToday - yesterdayScreenSecondsSameTimeOfDay
+}
+
+/**
+ * Incremental running state for Today's Activity so UsageHistoryRepository only scans
+ * new UsageEvents after lastScannedEventTimestamp instead of re-parsing the whole day.
+ */
+class TodayActivityDeltaState(
+    val dateKey: String,
+    val todayStartMillis: Long
+) {
+    var lastScannedTimestampMillis: Long = todayStartMillis
+    var unlockCount: Int = 0
+    var todayScreenSeconds: Long = 0L
+    val hourlyScreenSeconds = LongArray(24) { 0L }
+    val perAppSeconds = mutableMapOf<String, Long>()
+    val perAppOpens = mutableMapOf<String, Int>()
+    val rawSessions = mutableListOf<ActivitySessionEntry>()
+
+    var activePackage: String? = null
+    var activeStartMillis: Long = 0L
+    // Tracks last package resumed/exited so intra-app activity-to-activity jumps never inflate openCount
+    var lastMeaningfulPackage: String? = null
 }
 
 /**
  * Pure-Kotlin Digital Wellbeing-style Today's Activity parser:
- * - Calculates exact today (00:00 -> now) vs yesterday totals
- * - Counts phone unlocks/pickups (KEYGUARD_HIDDEN) and app opens
- * - Builds 24-hour hourly activity buckets
- * - Categorizes apps (Social, Video, Study, Browser, Other)
- * - Merges sub-10-second micro-flickers into a clean reverse-chronological timeline
+ * - Calculates exact today (00:00 -> now) and compares against yesterday's SAME time-of-day
+ * - Counts phone unlocks/pickups (KEYGUARD_HIDDEN)
+ * - Counts genuine App Opens (package switches or post-screen-off/unlock resumes only,
+ *   ignoring intra-app activity-to-activity transitions)
+ * - Supports both full aggregate() and incremental mergeDelta()
  */
 object TodayActivityAggregator {
 
@@ -81,7 +104,11 @@ object TodayActivityAggregator {
         "chrome", "firefox", "brave", "opera", "duckduckgo", "browser", "edge", "samsung.android.app.sbrowser"
     )
 
-    fun classifyCategory(packageName: String, ownPackageName: String, whitelistedStudyApps: Set<String>): AppCategory {
+    fun classifyCategory(
+        packageName: String,
+        ownPackageName: String,
+        whitelistedStudyApps: Set<String>
+    ): AppCategory {
         if (packageName == ownPackageName || packageName in whitelistedStudyApps) return AppCategory.STUDY
         val lower = packageName.lowercase()
         return when {
@@ -93,58 +120,75 @@ object TodayActivityAggregator {
         }
     }
 
-    fun aggregate(
-        events: List<RawActivityEvent>,
+    /**
+     * Computes yesterday's total screen seconds up to the same time-of-day as nowMillis.
+     * Sums full hours before currentHour and prorates the current hour by minute/60.
+     */
+    fun computeYesterdaySameTimeOfDaySeconds(
+        yesterdayHourlySeconds: List<Long>,
+        nowMillis: Long,
+        zoneId: ZoneId
+    ): Long {
+        if (yesterdayHourlySeconds.isEmpty()) return 0L
+        val zdt = Instant.ofEpochMilli(nowMillis).atZone(zoneId)
+        val currentHour = zdt.hour.coerceIn(0, 23)
+        val minuteFraction = (zdt.minute * 60 + zdt.second).coerceIn(0, 3600) / 3600.0
+        var sum = 0L
+        for (h in 0 until currentHour) {
+            sum += yesterdayHourlySeconds.getOrElse(h) { 0L }.coerceAtLeast(0L)
+        }
+        val partialHour = yesterdayHourlySeconds.getOrElse(currentHour) { 0L }.coerceAtLeast(0L)
+        sum += (partialHour * minuteFraction).toLong()
+        return sum
+    }
+
+    fun formatDeltaVsYesterday(deltaSeconds: Long): String {
+        val absMinutes = kotlin.math.abs(deltaSeconds) / 60L
+        if (absMinutes == 0L) return "Same as yesterday"
+        val arrow = if (deltaSeconds < 0L) "↓" else "↑"
+        val formatted = formatDurationCompact(kotlin.math.abs(deltaSeconds))
+        return "$arrow $formatted vs yesterday"
+    }
+
+    fun formatDurationCompact(seconds: Long): String {
+        val safeMins = (seconds / 60L).coerceAtLeast(0L)
+        val hours = safeMins / 60L
+        val mins = safeMins % 60L
+        return when {
+            hours > 0L && mins > 0L -> "${hours}h ${mins}m"
+            hours > 0L -> "${hours}h"
+            else -> "${mins}m"
+        }
+    }
+
+    /**
+     * Merges strictly new raw events (timestamp >= state.lastScannedTimestampMillis) into state.
+     * Does NOT close the currently open session so subsequent deltas continue accurately.
+     */
+    fun mergeDelta(
+        state: TodayActivityDeltaState,
+        newEvents: List<RawActivityEvent>,
         nowMillis: Long,
         zoneId: ZoneId,
         ownPackageName: String,
-        distractionPackages: Set<String>,
         ignoredPackages: Set<String>,
-        whitelistedStudyApps: Set<String> = emptySet(),
-        minTimelineDurationSeconds: Long = 10L
-    ): TodayActivitySummary {
-        val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
-        val todayStartMillis = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val yesterdayStartMillis = today.minusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
-
-        val sorted = events
-            .filter { it.timestampMillis in yesterdayStartMillis..nowMillis }
+        whitelistedStudyApps: Set<String> = emptySet()
+    ) {
+        val sorted = newEvents
+            .filter { it.timestampMillis in state.todayStartMillis..nowMillis }
             .sortedBy { it.timestampMillis }
 
-        var unlockCount = 0
-        var yesterdayScreenSec = 0L
-        var todayScreenSec = 0L
-        val hourlySec = LongArray(24) { 0L }
-        val perAppSec = mutableMapOf<String, Long>()
-        val perAppOpens = mutableMapOf<String, Int>()
-        val rawSessions = mutableListOf<ActivitySessionEntry>()
-
-        var activePkg: String? = null
-        var activeStartMillis = 0L
-
-        fun recordInterval(pkg: String, rawStart: Long, rawEnd: Long) {
+        fun commitInterval(pkg: String, rawStart: Long, rawEnd: Long) {
             if (pkg.isBlank() || pkg in ignoredPackages) return
+            val tStart = maxOf(rawStart, state.todayStartMillis)
             val effectiveEnd = minOf(rawEnd, nowMillis, rawStart + 6 * 3600_000L)
-            if (effectiveEnd <= rawStart) return
-
-            // Record yesterday overlap
-            if (pkg != ownPackageName && rawStart < todayStartMillis) {
-                val yStart = maxOf(rawStart, yesterdayStartMillis)
-                val yEnd = minOf(effectiveEnd, todayStartMillis)
-                if (yEnd > yStart) {
-                    yesterdayScreenSec += (yEnd - yStart) / 1000L
-                }
-            }
-
-            // Record today overlap
-            val tStart = maxOf(rawStart, todayStartMillis)
             if (effectiveEnd <= tStart) return
             val durationSec = (effectiveEnd - tStart) / 1000L
             if (durationSec <= 0L) return
 
             if (pkg != ownPackageName) {
-                todayScreenSec += durationSec
-                perAppSec[pkg] = (perAppSec[pkg] ?: 0L) + durationSec
+                state.todayScreenSeconds += durationSec
+                state.perAppSeconds[pkg] = (state.perAppSeconds[pkg] ?: 0L) + durationSec
 
                 var cursor = tStart
                 while (cursor < effectiveEnd) {
@@ -153,14 +197,14 @@ object TodayActivityAggregator {
                     val segEnd = minOf(effectiveEnd, nextHour)
                     val delta = ((segEnd - cursor) / 1000L).coerceAtLeast(0L)
                     if (zdt.hour in 0..23) {
-                        hourlySec[zdt.hour] += delta
+                        state.hourlyScreenSeconds[zdt.hour] += delta
                     }
                     cursor = if (segEnd > cursor) segEnd else cursor + 1000L
                 }
             }
 
             val cat = classifyCategory(pkg, ownPackageName, whitelistedStudyApps)
-            rawSessions.add(
+            state.rawSessions.add(
                 ActivitySessionEntry(
                     packageName = pkg,
                     startMillis = tStart,
@@ -171,80 +215,153 @@ object TodayActivityAggregator {
             )
         }
 
+        fun recordOpenIfTransition(pkg: String) {
+            if (pkg.isBlank() || pkg in ignoredPackages || pkg == ownPackageName) return
+            // Only count an app open when switching from a DIFFERENT package or after screen-off/unlock
+            if (state.lastMeaningfulPackage != pkg) {
+                state.perAppOpens[pkg] = (state.perAppOpens[pkg] ?: 0) + 1
+            }
+            state.lastMeaningfulPackage = pkg
+        }
+
         for (event in sorted) {
             when (event.eventType) {
                 RawActivityEventType.KEYGUARD_HIDDEN -> {
-                    if (event.timestampMillis >= todayStartMillis) {
-                        unlockCount += 1
-                    }
+                    state.unlockCount += 1
+                    state.lastMeaningfulPackage = null
                 }
 
                 RawActivityEventType.ACTIVITY_RESUMED -> {
-                    val prev = activePkg
-                    if (prev != null && activeStartMillis > 0L) {
-                        if (prev != event.packageName) {
-                            recordInterval(prev, activeStartMillis, event.timestampMillis)
-                            activePkg = event.packageName
-                            activeStartMillis = event.timestampMillis
-                            if (event.timestampMillis >= todayStartMillis &&
-                                event.packageName !in ignoredPackages &&
-                                event.packageName != ownPackageName
-                            ) {
-                                perAppOpens[event.packageName] = (perAppOpens[event.packageName] ?: 0) + 1
+                    val prev = state.activePackage
+                    val pkg = event.packageName
+                    if (prev != null && state.activeStartMillis > 0L) {
+                        if (prev != pkg) {
+                            commitInterval(prev, state.activeStartMillis, event.timestampMillis)
+                            state.activePackage = pkg
+                            state.activeStartMillis = event.timestampMillis
+                            if (pkg in ignoredPackages || pkg == ownPackageName) {
+                                // Only reset on leaving to launcher/home/other app — ignore transient systemui shade overlays
+                                if (pkg != "com.android.systemui") {
+                                    state.lastMeaningfulPackage = null
+                                }
+                            } else {
+                                recordOpenIfTransition(pkg)
                             }
                         }
                     } else {
-                        activePkg = event.packageName
-                        activeStartMillis = event.timestampMillis
-                        if (event.timestampMillis >= todayStartMillis &&
-                            event.packageName !in ignoredPackages &&
-                            event.packageName != ownPackageName
-                        ) {
-                            perAppOpens[event.packageName] = (perAppOpens[event.packageName] ?: 0) + 1
+                        state.activePackage = pkg
+                        state.activeStartMillis = event.timestampMillis
+                        if (pkg in ignoredPackages || pkg == ownPackageName) {
+                            if (pkg != "com.android.systemui") {
+                                state.lastMeaningfulPackage = null
+                            }
+                        } else {
+                            recordOpenIfTransition(pkg)
                         }
                     }
                 }
 
                 RawActivityEventType.ACTIVITY_PAUSED, RawActivityEventType.ACTIVITY_STOPPED -> {
-                    if (activePkg == event.packageName && activeStartMillis > 0L) {
-                        recordInterval(event.packageName, activeStartMillis, event.timestampMillis)
-                        activePkg = null
-                        activeStartMillis = 0L
+                    if (state.activePackage == event.packageName && state.activeStartMillis > 0L) {
+                        commitInterval(event.packageName, state.activeStartMillis, event.timestampMillis)
+                        state.activePackage = null
+                        state.activeStartMillis = 0L
+                        // Preserve lastMeaningfulPackage so intra-app activity jumps don't double-count
                     }
                 }
 
                 RawActivityEventType.SCREEN_NON_INTERACTIVE -> {
-                    val prev = activePkg
-                    if (prev != null && activeStartMillis > 0L) {
-                        recordInterval(prev, activeStartMillis, event.timestampMillis)
-                        activePkg = null
-                        activeStartMillis = 0L
+                    val prev = state.activePackage
+                    if (prev != null && state.activeStartMillis > 0L) {
+                        commitInterval(prev, state.activeStartMillis, event.timestampMillis)
+                        state.activePackage = null
+                        state.activeStartMillis = 0L
                     }
+                    state.lastMeaningfulPackage = null
+                }
+            }
+            if (event.timestampMillis > state.lastScannedTimestampMillis) {
+                state.lastScannedTimestampMillis = event.timestampMillis
+            }
+        }
+
+        // Keep raw session list bounded for memory safety
+        if (state.rawSessions.size > 400) {
+            val trim = state.rawSessions.size - 300
+            repeat(trim) { state.rawSessions.removeAt(0) }
+        }
+    }
+
+    /**
+     * Produces a snapshot summary from an incremental state WITHOUT mutating it,
+     * projecting the currently active open session up to nowMillis.
+     */
+    fun buildSummary(
+        state: TodayActivityDeltaState,
+        nowMillis: Long,
+        zoneId: ZoneId,
+        ownPackageName: String,
+        distractionPackages: Set<String>,
+        ignoredPackages: Set<String>,
+        whitelistedStudyApps: Set<String> = emptySet(),
+        yesterdayHourlySeconds: List<Long> = emptyList(),
+        yesterdayFullDaySeconds: Long = yesterdayHourlySeconds.sum(),
+        minTimelineDurationSeconds: Long = 10L
+    ): TodayActivitySummary {
+        var totalSec = state.todayScreenSeconds
+        val hourly = state.hourlyScreenSeconds.copyOf()
+        val perApp = state.perAppSeconds.toMutableMap()
+        val sessions = state.rawSessions.toMutableList()
+
+        val openPkg = state.activePackage
+        if (openPkg != null && state.activeStartMillis > 0L && openPkg !in ignoredPackages) {
+            val tStart = maxOf(state.activeStartMillis, state.todayStartMillis)
+            val effectiveEnd = minOf(nowMillis, state.activeStartMillis + 6 * 3600_000L)
+            if (effectiveEnd > tStart) {
+                val dur = (effectiveEnd - tStart) / 1000L
+                if (dur > 0L) {
+                    if (openPkg != ownPackageName) {
+                        totalSec += dur
+                        perApp[openPkg] = (perApp[openPkg] ?: 0L) + dur
+                        var cursor = tStart
+                        while (cursor < effectiveEnd) {
+                            val zdt = Instant.ofEpochMilli(cursor).atZone(zoneId)
+                            val nextHour = zdt.truncatedTo(ChronoUnit.HOURS).plusHours(1).toInstant().toEpochMilli()
+                            val segEnd = minOf(effectiveEnd, nextHour)
+                            val delta = ((segEnd - cursor) / 1000L).coerceAtLeast(0L)
+                            if (zdt.hour in 0..23) {
+                                hourly[zdt.hour] += delta
+                            }
+                            cursor = if (segEnd > cursor) segEnd else cursor + 1000L
+                        }
+                    }
+                    sessions.add(
+                        ActivitySessionEntry(
+                            packageName = openPkg,
+                            startMillis = tStart,
+                            endMillis = effectiveEnd,
+                            durationSeconds = dur,
+                            category = classifyCategory(openPkg, ownPackageName, whitelistedStudyApps)
+                        )
+                    )
                 }
             }
         }
 
-        // Capture active session right now
-        val openPkg = activePkg
-        if (openPkg != null && activeStartMillis > 0L) {
-            recordInterval(openPkg, activeStartMillis, nowMillis)
-        }
-
-        val usedApps = perAppSec.entries
+        val usedApps = perApp.entries
             .sortedByDescending { it.value }
             .map { (pkg, sec) ->
                 TodayAppUsage(
                     packageName = pkg,
                     durationSeconds = sec,
-                    openCount = (perAppOpens[pkg] ?: 1).coerceAtLeast(1),
+                    openCount = (state.perAppOpens[pkg] ?: 1).coerceAtLeast(1),
                     category = classifyCategory(pkg, ownPackageName, whitelistedStudyApps),
                     isDistraction = pkg in distractionPackages
                 )
             }
 
-        // Merge consecutive same-app sessions separated by < 15s and drop micro-flickers < minTimelineDurationSeconds
         val merged = mutableListOf<ActivitySessionEntry>()
-        for (sess in rawSessions) {
+        for (sess in sessions) {
             val prev = merged.lastOrNull()
             if (prev != null &&
                 prev.packageName == sess.packageName &&
@@ -264,25 +381,141 @@ object TodayActivityAggregator {
             .sortedByDescending { it.startMillis }
             .take(50)
 
+        val sameTimeYesterday = if (yesterdayHourlySeconds.isNotEmpty()) {
+            computeYesterdaySameTimeOfDaySeconds(yesterdayHourlySeconds, nowMillis, zoneId)
+        } else {
+            yesterdayFullDaySeconds
+        }
+
         return TodayActivitySummary(
-            totalScreenSecondsToday = todayScreenSec,
-            yesterdayScreenSeconds = yesterdayScreenSec,
-            unlockCount = unlockCount,
-            totalAppOpens = perAppOpens.values.sum(),
-            hourlyScreenSeconds = hourlySec.toList(),
+            totalScreenSecondsToday = totalSec,
+            yesterdayScreenSeconds = yesterdayFullDaySeconds,
+            yesterdayScreenSecondsSameTimeOfDay = sameTimeYesterday,
+            unlockCount = state.unlockCount,
+            totalAppOpens = state.perAppOpens.values.sum(),
+            hourlyScreenSeconds = hourly.toList(),
             usedApps = usedApps,
             timeline = cleanTimeline
         )
     }
 
-    fun formatDurationCompact(seconds: Long): String {
-        val safeMins = (seconds / 60L).coerceAtLeast(0L)
-        val hours = safeMins / 60L
-        val mins = safeMins % 60L
-        return when {
-            hours > 0L && mins > 0L -> "${hours}h ${mins}m"
-            hours > 0L -> "${hours}h"
-            else -> "${mins}m"
+    /**
+     * Full one-shot aggregation across yesterday (00:00 -> 24:00) and today (00:00 -> now).
+     * Used by unit tests and full rebuilds.
+     */
+    fun aggregate(
+        events: List<RawActivityEvent>,
+        nowMillis: Long,
+        zoneId: ZoneId,
+        ownPackageName: String,
+        distractionPackages: Set<String>,
+        ignoredPackages: Set<String>,
+        whitelistedStudyApps: Set<String> = emptySet(),
+        minTimelineDurationSeconds: Long = 10L
+    ): TodayActivitySummary {
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+        val todayStartMillis = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
+        val yesterdayStartMillis = today.minusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+        val sorted = events
+            .filter { it.timestampMillis in yesterdayStartMillis..nowMillis }
+            .sortedBy { it.timestampMillis }
+
+        // Compute yesterday hourly buckets first
+        val yHourly = LongArray(24) { 0L }
+        var yFull = 0L
+        var yActivePkg: String? = null
+        var yActiveStart = 0L
+
+        fun recordYesterday(pkg: String, rawStart: Long, rawEnd: Long) {
+            if (pkg.isBlank() || pkg in ignoredPackages || pkg == ownPackageName) return
+            val yStart = maxOf(rawStart, yesterdayStartMillis)
+            val yEnd = minOf(rawEnd, todayStartMillis, rawStart + 6 * 3600_000L)
+            if (yEnd <= yStart) return
+            yFull += (yEnd - yStart) / 1000L
+            var cursor = yStart
+            while (cursor < yEnd) {
+                val zdt = Instant.ofEpochMilli(cursor).atZone(zoneId)
+                val nextHour = zdt.truncatedTo(ChronoUnit.HOURS).plusHours(1).toInstant().toEpochMilli()
+                val segEnd = minOf(yEnd, nextHour)
+                val delta = ((segEnd - cursor) / 1000L).coerceAtLeast(0L)
+                if (zdt.hour in 0..23) {
+                    yHourly[zdt.hour] += delta
+                }
+                cursor = if (segEnd > cursor) segEnd else cursor + 1000L
+            }
         }
+
+        for (event in sorted) {
+            if (event.timestampMillis >= todayStartMillis) break
+            when (event.eventType) {
+                RawActivityEventType.ACTIVITY_RESUMED -> {
+                    val prev = yActivePkg
+                    if (prev != null && yActiveStart > 0L && prev != event.packageName) {
+                        recordYesterday(prev, yActiveStart, event.timestampMillis)
+                        yActivePkg = event.packageName
+                        yActiveStart = event.timestampMillis
+                    } else if (prev == null) {
+                        yActivePkg = event.packageName
+                        yActiveStart = event.timestampMillis
+                    }
+                }
+                RawActivityEventType.ACTIVITY_PAUSED, RawActivityEventType.ACTIVITY_STOPPED -> {
+                    if (yActivePkg == event.packageName && yActiveStart > 0L) {
+                        recordYesterday(event.packageName, yActiveStart, event.timestampMillis)
+                        yActivePkg = null
+                        yActiveStart = 0L
+                    }
+                }
+                RawActivityEventType.SCREEN_NON_INTERACTIVE -> {
+                    val prev = yActivePkg
+                    if (prev != null && yActiveStart > 0L) {
+                        recordYesterday(prev, yActiveStart, event.timestampMillis)
+                        yActivePkg = null
+                        yActiveStart = 0L
+                    }
+                }
+                RawActivityEventType.KEYGUARD_HIDDEN -> Unit
+            }
+        }
+        val carryOverPkg = yActivePkg
+        if (carryOverPkg != null && yActiveStart > 0L) {
+            recordYesterday(carryOverPkg, yActiveStart, todayStartMillis)
+        }
+
+        val todayState = TodayActivityDeltaState(
+            dateKey = today.toString(),
+            todayStartMillis = todayStartMillis
+        )
+        // Carry over active app from midnight boundary if still open
+        if (carryOverPkg != null && yActiveStart > 0L) {
+            todayState.activePackage = carryOverPkg
+            todayState.activeStartMillis = todayStartMillis
+            todayState.lastMeaningfulPackage = carryOverPkg
+        }
+
+        val todayEvents = sorted.filter { it.timestampMillis >= todayStartMillis }
+        mergeDelta(
+            state = todayState,
+            newEvents = todayEvents,
+            nowMillis = nowMillis,
+            zoneId = zoneId,
+            ownPackageName = ownPackageName,
+            ignoredPackages = ignoredPackages,
+            whitelistedStudyApps = whitelistedStudyApps
+        )
+
+        return buildSummary(
+            state = todayState,
+            nowMillis = nowMillis,
+            zoneId = zoneId,
+            ownPackageName = ownPackageName,
+            distractionPackages = distractionPackages,
+            ignoredPackages = ignoredPackages,
+            whitelistedStudyApps = whitelistedStudyApps,
+            yesterdayHourlySeconds = yHourly.toList(),
+            yesterdayFullDaySeconds = yFull,
+            minTimelineDurationSeconds = minTimelineDurationSeconds
+        )
     }
 }

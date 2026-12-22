@@ -29,6 +29,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
+@androidx.compose.runtime.Immutable
 data class WeeklyBarDay(
     val dateKey: String,
     val label: String,
@@ -36,16 +37,19 @@ data class WeeklyBarDay(
     val studyMinutes: Int
 )
 
+@androidx.compose.runtime.Immutable
 data class HeatmapDay(
     val dateKey: String,
     val studyMinutes: Int
 )
 
+@androidx.compose.runtime.Immutable
 data class TopAppDisplay(
     val appName: String,
     val minutes: Int
 )
 
+@androidx.compose.runtime.Immutable
 data class HomeDashboardState(
     val screenHealthScore: Int = 92,
     val earHealthScore: Int = 100,

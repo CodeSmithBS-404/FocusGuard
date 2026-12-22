@@ -6,6 +6,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [3.3.0] - 2026-12-22
+
+### Added
+- **90/10 Neutral-Canvas Design System & 10-Palette Theme Studio:**
+  - Removed the green-tinted wash from dark surfaces, cards, borders, and secondary text in favor of pure high-craft neutral surfaces (`#0B0C0F` canvas, `#14161B` primary cards, `#1D2028` elevated chips/inputs, `1.dp` `#262A34` hairline borders, `#F5F7FA` crisp primary text, `#9AA2B1` muted text).
+  - Expanded Settings **Theme Studio** with **10 curated surgical accent palettes** (dual-tone swatches, instant live switch, DataStore persisted): *Glacier Cobalt* *(New Default)*, *Midnight Indigo*, *Warm Amber & Sand*, *Oceanic Teal*, *Botanical Sage* *(accent only)*, *Sunset Coral*, *Amethyst Dusk*, *Monochrome Minimal*, *Rose Champagne*, and *Dynamic Material You* (Android 12+ mapped onto neutral surfaces).
+  - Kept all **4 Surface Modes**: *Follow System / Light / Dark / Pure AMOLED Black*.
+  - Refined **over-app alert pop-ups** to dark neutral glass (`#101513` / `#161E1A`) with calm Emerald Green border (`#2ECC71`) and CTA (`#22C55E`).
+  - Updated Home Screen Widget to neutral dark `#14161B` with Glacier Cobalt accents.
+- **R8-Optimized Signed Release APK Pipeline:**
+  - Switched GitHub Actions (`.github/workflows/build-apk.yml`) from unoptimized `assembleDebug` to **R8-optimized, resource-shrunk `assembleRelease`** with hardened `proguard-rules.pro` and the exact same permanent signing keystore (`app/signing/focusguard-dev.jks`) for dramatically smoother Jetpack Compose performance and seamless in-place updates.
+- **Room v5 Historical Usage Cache & Incremental Delta Scanner (`MIGRATION_4_5`):**
+  - Added `cached_daily_usage` table storing immutable completed past days (`yesterday` through `6 days ago`) so FocusGuard never re-parses 20,000+ raw `UsageEvents` repeatedly.
+  - Upgraded `UsageHistoryRepository` and `TodayActivityAggregator` to scan only new delta events (`queryEvents(lastScannedTs, now)`) for Today's Activity.
+- **Singleton Async Downsampled `AppIconCache`:**
+  - Shared `LruCache<String, ImageBitmap>(120)` loading `96×96px` icons asynchronously on `Dispatchers.IO` with negative caching for missing packages.
+
+### Fixed
+- **Full-Screen Desk Clock Controls (`FocusClockActivity`):** Balanced bottom control row (`Pause`/`Resume` pill, `+5m`, `Soundscape`, `Close`/`Exit` `48.dp` buttons) so the Exit button never squeezes into an empty pill.
+- **Home Quick Focus Card:** Isolated 1-second timer countdown into a leaf composable (`QuickFocusCard`) with compact buttons and `TextOverflow.Ellipsis` so `"24:21 · 0d streak"` never clips against `Start`/`Open`.
+- **Bottom Navigation Clearance:** Applied `104.dp` bottom clearance across `Home`, `Insights`, `Guard`, `Notes`, `Study` Tasks, and `Settings` so bottom cards never slice behind the navigation bar.
+- **Accurate Yesterday Comparison & Formatting:** Compares Today against yesterday's **same time-of-day** (via cached hourly buckets) and formats diffs ≥ 60m cleanly as hours + minutes (e.g., `↓ 6h 14m vs yesterday`, never `374m` or `"yest"`).
+- **Accurate App Opens Counter:** Stopped inflating `App Opens` from intra-app activity jumps and transient `com.android.systemui` notification shade pulls — now counts only genuine package switches or post-screen-off/unlock resumes.
+- **Guard Tracked Apps Sorting:** Sorted **Installed Apps First** and moved uninstalled suggestions into a collapsed `"Not installed (N)"` expandable section.
+- **Material 3 Stop-Indicator Dots:** Added `gapSize = 0.dp` and `drawStopIndicator = {}` on `LinearProgressIndicator` across Home, Insights, Onboarding, and Desk Clock.
+- **Battery & Recomposition Optimization:** Marked UI state models `@Immutable`, added `contentType` to `LazyColumn`s, backed off neutral `UsageMonitorService` polling to `10s` (`30s` with Instant Guard), active distraction polling to `3s`, and batched Room flushes every `2 minutes` (plus app switch and screen-off).
+
+---
+
 ## [3.2.0] - 2026-12-22
 
 ### Added

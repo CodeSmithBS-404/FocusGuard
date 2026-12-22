@@ -2,7 +2,7 @@
 
 > A calm, 100% offline Android anti-doomscrolling, doctor-backed screen & ear health, and study companion app.
 
-![Version](https://img.shields.io/badge/version-3.2.0-74BC96?style=flat-square)
+![Version](https://img.shields.io/badge/version-3.3.0-6DA8F5?style=flat-square)
 ![Platform](https://img.shields.io/badge/Android-API%2026--35-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.20-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square)
@@ -20,8 +20,8 @@ FocusGuard protects you from mindless scrolling on social apps (Instagram, YouTu
 ## Core Features
 
 ### Anti-Doomscroll Engine, Over-App Pop-Ups & Force-Exit
-- **Stateful Live Detection:** Battery-efficient `UsageStatsManager` service (`specialUse`) with 2-hour startup lookback and cooldown-aware session tracking.
-- **Over-App Intervention Sheets:** Floating Soft Nudge pill and calm obsidian-to-emerald full-screen Mindful Intervention with animated breathing circle, **Next Study Reminder**, and **Pinned Study Note**.
+- **Stateful Live Detection:** Battery-efficient `UsageStatsManager` service (`specialUse`) with 2-hour startup lookback, 10s neutral polling (`30s` with Instant Guard, `3s` on active distraction apps), 2-minute batched Room writes, and zero polling when screen is off.
+- **Over-App Intervention Sheets:** Floating Soft Nudge pill and dark neutral glass full-screen Mindful Intervention with calm Emerald Green accents, animated breathing circle, **Next Study Reminder**, and **Pinned Study Note**.
 - **Normal Mode Force-Exit Toggle:** Choose *Manual Force Exit* (`"Force Exit & Study"` + 10s breathing countdown before *"Snooze 5 mins"*) or *Auto Force-Exit* (5s countdown above Instagram → automatic redirect into FocusGuard).
 - **Task Due Pop-Up & Intentional Launch Check-In:** High-priority alert over distraction apps when a scheduled reminder triggers, plus optional `5m / 10m / 15m` check-in.
 
@@ -37,14 +37,14 @@ FocusGuard protects you from mindless scrolling on social apps (Instagram, YouTu
 - **Opt-In Uninstall Lock (`FocusDeviceAdminReceiver`):** Prevents impulsive uninstall while Extreme Mode is active, with a 1-tap *Disable Uninstall Lock* button when inactive.
 - **Unlock Friction Options:** *Pure Timer Lock*, *Pledge Challenge* (120 chars, paste disabled + 30s cooldown), *Study Quiz* (3 recall questions from your Room Notes), and buried *Emergency Escape Valve* (60s hold + 2m wait).
 
-### Study Hub & Expressive 5-Tab Experience
-- **Home Dashboard:** Split concentric **Screen + Ear Health** ring, 1-tap **Smart Modes** (*Deep Study*, *Exam Crunch*, *Safe Listening*, *Sleep Shield*), **Earned Break Balance**, animated 20-20-20 card, Pinned Note, and next reminders.
+### Study Hub & 90/10 Neutral-Canvas UI
+- **Home Dashboard:** Split concentric **Screen + Ear Health** ring, 1-tap **Smart Modes** (*Deep Study*, *Exam Crunch*, *Safe Listening*, *Sleep Shield*), **Earned Break Balance**, isolated 1s **Quick Focus** card, animated 20-20-20 card, Pinned Note, and next reminders.
 - **Study Hub:** Animated **Pomodoro Timer** (`25/5`, `50/10`, custom), offline synthesized **Study Soundscape** (*Soft Brown Noise* & *Gentle Rain*, ≤50% safe gain), and **Reminders** with swipe-to-complete and `AlarmManager` scheduling.
 - **Notes:** CRUD, search, tag filters, inline checklists, custom empty-state art, and glowing **PINNED TO POP-UP** focus indicator.
-- **Guard:** Real `PackageManager` app icons, live **Headphone 60/60 Meter**, Normal Mode Force-Exit, and **Extreme Mode Control Deck**.
-- **Insights & Today's Activity:** Digital Wellbeing-style **Today's Activity** (vs. yesterday delta, unlocks, opens, hourly bar chart, used apps w/ 1-tap quick daily timer, and merged timeline) + 7-day Scroll vs. Focus chart, 30-day Study Heatmap, Reclaimed Time, Peak Hour, and WHO Volume Risk bars.
-- **Lock-Screen Desk Clock (`FocusClockActivity`):** Full-screen zen Pomodoro clock over the lock screen (`setShowWhenLocked` / `setTurnScreenOn`) with OLED auto-dim + 3dp pixel shift, lock-screen chronometer countdown notification (with API 36+ Live Updates guard), and strict `FLAG_KEEP_SCREEN_ON` cleanup.
-- **Settings & Live Diagnostics:** **Botanical Sage** default + **6 Color Theme Variations** (including Material You Dynamic Color on Android 12+), **Surface Mode** (*System / Light / Dark / AMOLED Black*), **Offline JSON Backup & Restore**, **Daily Study Goal & Weekly Streak Freeze**, live permission status pills, Call-Safe audio readout, and `FocusGuard v3.2.0 (Build 6)`.
+- **Guard:** Singleton `AppIconCache` (`LruCache(120)`), **Installed Apps First** with collapsed *Not installed* group, live **Headphone 60/60 Meter**, Normal Mode Force-Exit, and **Extreme Mode Control Deck**.
+- **Insights & Today's Activity:** Digital Wellbeing-style **Today's Activity** backed by Room `v5` past-day caching + incremental delta scanning — same-time-of-day vs. yesterday delta (`↓ 6h 14m vs yesterday`), unlocks, accurate app opens, hourly bar chart, used apps w/ 1-tap quick daily timer, and merged timeline — plus 7-day Scroll vs. Focus chart, 30-day Study Heatmap, Reclaimed Time, Peak Hour, and WHO Volume Risk bars.
+- **Lock-Screen Desk Clock (`FocusClockActivity`):** Full-screen zen Pomodoro clock over the lock screen (`setShowWhenLocked` / `setTurnScreenOn`) with balanced 4-button controls, OLED auto-dim + 3dp pixel shift, lock-screen chronometer countdown notification (with API 36+ Live Updates guard), and strict `FLAG_KEEP_SCREEN_ON` cleanup.
+- **Theme Studio & Live Diagnostics:** **90/10 Neutral-Canvas** dark design (`#0B0C0F` base, `#14161B` cards, `#262A34` borders) with **10 curated accent palettes** (*Glacier Cobalt* default, *Midnight Indigo*, *Warm Amber*, *Oceanic Teal*, *Botanical Sage*, *Sunset Coral*, *Amethyst Dusk*, *Monochrome Minimal*, *Rose Champagne*, *Material You*), **4 Surface Modes** (*System / Light / Dark / AMOLED Black*), **Offline JSON Backup & Restore**, **Daily Study Goal & Weekly Streak Freeze**, live permission status pills, Call-Safe audio readout, and `FocusGuard v3.3.0 (Build 7)`.
 - **Quick Settings Tile, Home Widget & App Shortcuts:** Long-press the botanical focus-lens icon for *Start 25m Focus*, *Today's Activity*, and *Quick Note*.
 
 ---
@@ -61,6 +61,6 @@ FocusGuard protects you from mindless scrolling on social apps (Instagram, YouTu
 
 ## Download, Install & Releases
 
-- **Latest Release:** [GitHub Releases](https://github.com/CodeSmithBS-404/FocusGuard/releases) → download `FocusGuard-v3.2.0-b6.apk`
-- **CI Builds (7-day artifacts):** [GitHub Actions](https://github.com/CodeSmithBS-404/FocusGuard/actions) — runs unit tests + Android Lint + APK build and prints the SHA-256 signing fingerprint on every build.
+- **Latest Release (R8-Optimized Signed Release APK):** [GitHub Releases](https://github.com/CodeSmithBS-404/FocusGuard/releases) → download `FocusGuard-v3.3.0-b7.apk`
+- **CI Builds (7-day artifacts):** [GitHub Actions](https://github.com/CodeSmithBS-404/FocusGuard/actions) — runs unit tests + Android Lint + R8 `assembleRelease` and prints the SHA-256 signing fingerprint on every build.
 - **Versioning:** Centralized in [`version.properties`](version.properties) (`MAJOR.MINOR.PATCH` + strictly increasing `VERSION_CODE`). Pushing a `v*` tag auto-publishes a GitHub Release with notes from [`CHANGELOG.md`](CHANGELOG.md).

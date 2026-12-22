@@ -1,6 +1,7 @@
 package com.focusguard.app
 
 import com.focusguard.app.core.prefs.OverlayBackdropStyle
+import com.focusguard.app.core.prefs.SurfaceMode
 import com.focusguard.app.core.prefs.ThemeAccent
 import com.focusguard.app.overlay.OverlayThemeTokens
 import com.focusguard.app.ui.theme.previewSwatchColor
@@ -11,7 +12,7 @@ import org.junit.Test
 class OverlayThemeRulesTest {
 
     @Test
-    fun allAlertPopupCardColorsAreStrictlyGreen() {
+    fun allAlertPopupCardAccentColorsAreCalmGreen() {
         assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.CARD_SURFACE_HEX))
         assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.CARD_INNER_HEX))
         assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.CARD_BORDER_HEX))
@@ -34,9 +35,12 @@ class OverlayThemeRulesTest {
     }
 
     @Test
-    fun botanicalSageIsDefaultThemeWithSixVariations() {
-        assertEquals(6, ThemeAccent.entries.size)
+    fun themeStudioHasTenPalettesFourSurfaceModesAndGlacierCobaltDefault() {
+        assertEquals(10, ThemeAccent.entries.size)
+        assertEquals(4, SurfaceMode.entries.size)
+        val glacier = previewSwatchColor(ThemeAccent.GLACIER_COBALT)
+        assertTrue("Expected Glacier Cobalt primary to be blue-dominant", glacier.blue > glacier.red && glacier.blue > glacier.green)
         val sage = previewSwatchColor(ThemeAccent.BOTANICAL_SAGE)
-        assertTrue("Expected Botanical Sage primary to be green-dominant", sage.green > sage.red && sage.green > sage.blue)
+        assertTrue("Expected Botanical Sage accent to be green-dominant", sage.green > sage.red && sage.green > sage.blue)
     }
 }

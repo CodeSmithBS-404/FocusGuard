@@ -1,5 +1,6 @@
 package com.focusguard.app.ui.components
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
@@ -23,22 +24,58 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Collections
 
-private object AppIconCache {
-    private val cache = LruCache<String, ImageBitmap>(64)
+/**
+ * Singleton downsampled app icon cache (96x96px) shared across all LazyColumn screens.
+ * Loads asynchronously on Dispatchers.IO and negatively caches missing packages so
+ * uninstalled apps never hammer PackageManager during scroll recompositions.
+ */
+object AppIconCache {
+    private const val MAX_ENTRIES = 120
+    private const val ICON_PX = 96
+
+    private val cache = LruCache<String, ImageBitmap>(MAX_ENTRIES)
+    private val missingPackages: MutableSet<String> =
+        Collections.synchronizedSet(mutableSetOf<String>())
 
     fun get(pkg: String): ImageBitmap? = cache.get(pkg)
-    fun put(pkg: String, bmp: ImageBitmap) {
-        cache.put(pkg, bmp)
-    }
-}
 
-private fun drawableToBitmap(drawable: Drawable, sizePx: Int = 96): Bitmap {
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bmp)
-    drawable.setBounds(0, 0, sizePx, sizePx)
-    drawable.draw(canvas)
-    return bmp
+    fun isKnownMissing(pkg: String): Boolean = pkg in missingPackages
+
+    suspend fun loadOrGet(context: Context, packageName: String): ImageBitmap? {
+        cache.get(packageName)?.let { return it }
+        if (packageName.isBlank() || packageName in missingPackages) return null
+        return withContext(Dispatchers.IO) {
+            cache.get(packageName)?.let { return@withContext it }
+            runCatching {
+                val drawable = context.applicationContext.packageManager.getApplicationIcon(packageName)
+                val img = drawableToBitmap(drawable, ICON_PX).asImageBitmap()
+                cache.put(packageName, img)
+                img
+            }.getOrElse {
+                missingPackages.add(packageName)
+                null
+            }
+        }
+    }
+
+    fun clearMissing(pkg: String) {
+        missingPackages.remove(pkg)
+    }
+
+    fun evictAll() {
+        cache.evictAll()
+        missingPackages.clear()
+    }
+
+    private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        drawable.setBounds(0, 0, sizePx, sizePx)
+        drawable.draw(canvas)
+        return bmp
+    }
 }
 
 @Composable
@@ -53,15 +90,8 @@ fun AppIconImage(
         initialValue = AppIconCache.get(packageName),
         key1 = packageName
     ) {
-        if (value == null) {
-            value = withContext(Dispatchers.IO) {
-                runCatching {
-                    val drawable = context.packageManager.getApplicationIcon(packageName)
-                    val img = drawableToBitmap(drawable, 96).asImageBitmap()
-                    AppIconCache.put(packageName, img)
-                    img
-                }.getOrNull()
-            }
+        if (value == null && !AppIconCache.isKnownMissing(packageName)) {
+            value = AppIconCache.loadOrGet(context, packageName)
         }
     }
 
@@ -72,19 +102,19 @@ fun AppIconImage(
             contentDescription = appName,
             modifier = modifier
                 .size(size)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(11.dp))
         )
     } else {
         Box(
             modifier = modifier
                 .size(size)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(11.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = appName.firstOrNull()?.uppercase() ?: "?",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary
             )
         }

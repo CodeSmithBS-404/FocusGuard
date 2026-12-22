@@ -24,9 +24,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@androidx.compose.runtime.Immutable
 data class GuardUiState(
     val settings: GuardSettings = GuardSettings(),
     val apps: List<AppLimitEntity> = emptyList(),
+    val installedApps: List<AppLimitEntity> = emptyList(),
+    val uninstalledApps: List<AppLimitEntity> = emptyList(),
     val allNotes: List<StudyNoteEntity> = emptyList(),
     val searchQuery: String = "",
     val isServiceRunning: Boolean = false,
@@ -60,6 +63,21 @@ class GuardViewModel(
 
     private val searchQuery = MutableStateFlow("")
     private val isScanningApps = MutableStateFlow(false)
+    private val installedPackageSet = MutableStateFlow<Set<String>>(emptySet())
+
+    init {
+        refreshInstalledFlags()
+    }
+
+    private fun refreshInstalledFlags() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pm = container.applicationContext.packageManager
+            val installed = runCatching {
+                pm.getInstalledApplications(0).map { it.packageName }.toSet()
+            }.getOrDefault(emptySet())
+            installedPackageSet.value = installed
+        }
+    }
 
     private val baseFlow = combine(
         container.preferencesRepository.settings,
@@ -84,8 +102,9 @@ class GuardViewModel(
     val uiState: StateFlow<GuardUiState> = combine(
         baseFlow,
         liveFlow,
-        container.scheduledRoutineRepository.observeAllRoutines()
-    ) { base, live, routines ->
+        container.scheduledRoutineRepository.observeAllRoutines(),
+        installedPackageSet
+    ) { base, live, routines, installedSet ->
         val filtered = if (base.query.isBlank()) {
             base.apps
         } else {
@@ -94,9 +113,21 @@ class GuardViewModel(
                     it.packageName.contains(base.query, ignoreCase = true)
             }
         }
+        val (installedList, uninstalledList) = if (installedSet.isEmpty()) {
+            filtered to emptyList()
+        } else {
+            filtered.partition { it.packageName in installedSet }
+        }
+        val sortedInstalled = installedList.sortedWith(
+            compareByDescending<AppLimitEntity> { it.isDistractionApp }.thenBy { it.appName.lowercase() }
+        )
+        val sortedUninstalled = uninstalledList.sortedBy { it.appName.lowercase() }
+
         GuardUiState(
             settings = base.settings,
-            apps = filtered,
+            apps = sortedInstalled + sortedUninstalled,
+            installedApps = sortedInstalled,
+            uninstalledApps = sortedUninstalled,
             allNotes = live.notes,
             searchQuery = base.query,
             isServiceRunning = base.running,

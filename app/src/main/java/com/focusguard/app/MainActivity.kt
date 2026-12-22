@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
 
             val loadedSettings = settings
             val surfaceMode = loadedSettings?.surfaceMode ?: com.focusguard.app.core.prefs.SurfaceMode.DARK
-            val accent = loadedSettings?.themeAccent ?: com.focusguard.app.core.prefs.ThemeAccent.BOTANICAL_SAGE
+            val accent = loadedSettings?.themeAccent ?: com.focusguard.app.core.prefs.ThemeAccent.GLACIER_COBALT
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val darkTheme = when (surfaceMode) {
                 com.focusguard.app.core.prefs.SurfaceMode.FOLLOW_SYSTEM -> systemDark
@@ -56,13 +56,9 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(surfaceMode, accent, systemDark) {
                 val bar = when {
-                    !darkTheme -> Color(0xFFF6F7F4)
+                    !darkTheme -> Color(0xFFF5F6F8)
                     surfaceMode == com.focusguard.app.core.prefs.SurfaceMode.AMOLED_BLACK -> Color(0xFF000000)
-                    accent == com.focusguard.app.core.prefs.ThemeAccent.NORDIC_SLATE -> Color(0xFF0F1317)
-                    accent == com.focusguard.app.core.prefs.ThemeAccent.WARM_CLAY_SAND -> Color(0xFF15110F)
-                    accent == com.focusguard.app.core.prefs.ThemeAccent.FOREST_MOSS -> Color(0xFF0E130F)
-                    accent == com.focusguard.app.core.prefs.ThemeAccent.TWILIGHT_LAVENDER -> Color(0xFF111116)
-                    else -> Color(0xFF101412)
+                    else -> Color(0xFF0B0C0F)
                 }.toArgb()
                 enableEdgeToEdge(
                     statusBarStyle = if (darkTheme) SystemBarStyle.dark(bar) else SystemBarStyle.light(bar, bar),

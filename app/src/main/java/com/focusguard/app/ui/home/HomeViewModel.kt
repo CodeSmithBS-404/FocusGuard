@@ -84,7 +84,13 @@ data class HomeDashboardState(
     val heatmap30Days: List<HeatmapDay> = emptyList(),
     val topDistractionApps: List<TopAppDisplay> = emptyList(),
     val peakDistractionHourLabel: String = "No peak recorded yet",
-    val pomodoroState: PomodoroState = PomodoroState()
+    val pomodoroState: PomodoroState = PomodoroState(),
+    val detoxEnabled: Boolean = true,
+    val detoxStageLevel: Int = 1,
+    val detoxMinutesReductionPct: Int = 0,
+    val detoxOpensReductionPct: Int = 0,
+    val detoxCleanStreakDays: Int = 0,
+    val detoxPlanCount: Int = 0
 ) {
     val budgetFraction: Float
         get() = if (dailyBudgetMinutes > 0) {
@@ -150,8 +156,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         todayFlow,
         earFlow,
         contentFlow,
-        liveFlow
-    ) { today, ear, content, (pomodoro, live, serviceRunning) ->
+        liveFlow,
+        container.recoveryRepository.observeAllPlans()
+    ) { today, ear, content, (pomodoro, live, serviceRunning), recoveryPlans ->
         val settings = today.settings
         val history = content.synced.history
 
@@ -210,6 +217,20 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val currentWeekKey = "${nowDate.get(weekFields.weekBasedYear())}-W${nowDate.get(weekFields.weekOfWeekBasedYear())}"
         val act = content.synced.todayActivity
 
+        val activePlans = recoveryPlans.filter { it.isActive }
+        val detoxStage = activePlans.maxOfOrNull { it.stageLevel }?.coerceIn(1, 5) ?: 1
+        val detoxTotalBaseMin = activePlans.sumOf { it.baselineDailyMinutes }
+        val detoxTotalCapMin = activePlans.sumOf { it.currentDailyMinutesCap }
+        val detoxTotalBaseOpens = activePlans.sumOf { it.baselineDailyOpens }
+        val detoxTotalCapOpens = activePlans.sumOf { it.currentDailyOpensCap }
+        val detoxMinDrop = com.focusguard.app.domain.recovery.AddictionRecoveryEngine.computeReductionPercent(
+            detoxTotalBaseMin, detoxTotalCapMin
+        ).coerceAtLeast(0)
+        val detoxOpensDrop = com.focusguard.app.domain.recovery.AddictionRecoveryEngine.computeReductionPercent(
+            detoxTotalBaseOpens, detoxTotalCapOpens
+        ).coerceAtLeast(0)
+        val detoxStreak = activePlans.maxOfOrNull { it.consecutiveCleanDays } ?: 0
+
         HomeDashboardState(
             screenHealthScore = screenScore,
             earHealthScore = earScore,
@@ -244,7 +265,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             heatmap30Days = heatmap,
             topDistractionApps = topApps,
             peakDistractionHourLabel = peakHourLabel,
-            pomodoroState = pomodoro
+            pomodoroState = pomodoro,
+            detoxEnabled = settings.adaptiveDetoxEnabled && !settings.detoxTaperingPaused,
+            detoxStageLevel = detoxStage,
+            detoxMinutesReductionPct = detoxMinDrop,
+            detoxOpensReductionPct = detoxOpensDrop,
+            detoxCleanStreakDays = detoxStreak,
+            detoxPlanCount = activePlans.size
         )
     }.stateIn(
         scope = viewModelScope,

@@ -674,7 +674,7 @@ fun InsightsScreen(container: AppContainer) {
                 }
             }
 
-            Spacer(Modifier.height(104.dp))
+            Spacer(Modifier.height(20.dp))
         }
     }
 

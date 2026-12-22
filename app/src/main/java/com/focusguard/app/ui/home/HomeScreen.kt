@@ -84,7 +84,8 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onNavigateToStudy: () -> Unit,
     onNavigateToNotes: () -> Unit,
-    onNavigateToInsights: () -> Unit = {}
+    onNavigateToInsights: () -> Unit = {},
+    onNavigateToGuard: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -414,6 +415,63 @@ fun HomeScreen(
                 onOpenStudy = onNavigateToStudy
             )
 
+            // Compact Detox Progress Card (taps straight to Adaptive Detox Plan in Guard)
+            TonalCard(
+                cornerRadius = 18.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                onClick = onNavigateToGuard,
+                contentPadding = 14.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (state.detoxEnabled) {
+                                val stage = com.focusguard.app.domain.recovery.RecoveryStage.fromLevel(state.detoxStageLevel)
+                                "Detox Progress · Stage ${stage.level} (${stage.title})"
+                            } else {
+                                "Detox Progress · Paused"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = if (state.detoxPlanCount > 0) {
+                                "↓ ${state.detoxMinutesReductionPct}% time · ↓ ${state.detoxOpensReductionPct}% opens · ${state.detoxCleanStreakDays}d clean"
+                            } else {
+                                "Tap to set up your 7-day baseline & tapering plan"
+                            },
+                            style = MaterialTheme.typography.bodySmall.merge(TabularNumeralStyle),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            "Plan",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
             // 60-Second Urge Surfing Panic Reset (4-7-8 breathing + pinned micro-action)
             TonalCard(
                 cornerRadius = 18.dp,
@@ -437,11 +495,10 @@ fun HomeScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Surf an Urge · 60s Reset", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         Text(
-                            "4-7-8 breathing to outlast a craving spike",
+                            "4-7-8 breathing to outlast cravings",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2
                         )
                     }
                     Spacer(Modifier.width(8.dp))
@@ -451,7 +508,7 @@ fun HomeScreen(
                             .background(MaterialTheme.colorScheme.primaryContainer)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text("Start", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text("Start", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -567,7 +624,7 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(104.dp))
+            Spacer(Modifier.height(20.dp))
         }
     }
 }

@@ -167,6 +167,61 @@ class RecoveryRepository(
         }
     }
 
+    suspend fun setActiveForAll(active: Boolean) {
+        val plans = planDao.getAllPlansOnce()
+        if (plans.isNotEmpty()) {
+            planDao.upsertAll(plans.map { it.copy(isActive = active, isPaused = !active) })
+        }
+    }
+
+    suspend fun recalculatePlansFromHistory(
+        distractionApps: List<AppLimitEntity>,
+        weeklyAppMinutes: Map<String, List<Int>>,
+        todayAppOpens: Map<String, Int>,
+        pace: RecoveryPace = RecoveryPace.BALANCED,
+        isActive: Boolean = true
+    ) {
+        if (distractionApps.isEmpty()) return
+        val existing = planDao.getAllPlansOnce().associateBy { it.packageName }
+        val todayKey = LocalDate.now().format(dateFormatter)
+        val toSave = distractionApps.map { app ->
+            val dailyMins = weeklyAppMinutes[app.packageName]
+                ?.takeIf { it.isNotEmpty() }
+                ?: listOf(app.dailyCapMinutes.coerceAtLeast(30))
+            val approxOpens = listOf((todayAppOpens[app.packageName] ?: 12).coerceAtLeast(6))
+            val baseline = AddictionRecoveryEngine.computeBaseline(
+                dailyMinutesLast7Days = dailyMins,
+                dailyOpensLast7Days = approxOpens
+            )
+            val initial = AddictionRecoveryEngine.initialTaperingTargets(baseline)
+            val prev = existing[app.packageName]
+            AppRecoveryPlanEntity(
+                packageName = app.packageName,
+                appName = app.appName,
+                baselineDailyMinutes = baseline.baselineDailyMinutes,
+                baselineDailyOpens = baseline.baselineDailyOpens,
+                baselineAvgSessionMinutes = baseline.baselineAvgSessionMinutes,
+                currentDailyMinutesCap = initial.dailyMinutesCap,
+                currentDailyOpensCap = initial.dailyOpensCap,
+                currentSessionLimitMinutes = initial.sessionLimitMinutes,
+                targetDailyMinutes = prev?.targetDailyMinutes ?: AddictionRecoveryEngine.DEFAULT_HEALTHY_MINUTES_TARGET,
+                targetDailyOpens = prev?.targetDailyOpens ?: AddictionRecoveryEngine.DEFAULT_HEALTHY_OPENS_TARGET,
+                stageLevel = prev?.stageLevel ?: initial.stageLevel,
+                paceName = pace.name,
+                severityLabel = baseline.severity.label,
+                consecutiveCleanDays = prev?.consecutiveCleanDays ?: 0,
+                consecutiveMissedDays = 0,
+                lastEvaluatedDateKey = todayKey,
+                lastStepDateKey = todayKey,
+                peakHoursLabel = prev?.peakHoursLabel.orEmpty(),
+                statusNote = "Baseline recalculated from real 7-day history.",
+                isActive = isActive,
+                isPaused = !isActive
+            )
+        }
+        planDao.upsertAll(toSave)
+    }
+
     suspend fun setManualStageForAll(stageLevel: Int) {
         val safeStage = stageLevel.coerceIn(1, 5)
         val plans = planDao.getAllPlansOnce()

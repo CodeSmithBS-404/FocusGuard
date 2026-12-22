@@ -25,21 +25,29 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RemoveRedEye
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.VolumeDown
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,7 +63,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -70,6 +82,7 @@ import com.focusguard.app.ui.components.TonalCard
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GuardScreen(
     container: AppContainer,
@@ -101,7 +114,7 @@ fun GuardScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -110,14 +123,17 @@ fun GuardScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("Guard", style = MaterialTheme.typography.headlineLarge)
                     Text(
                         text = if (uiState.isServiceRunning) "Shield active · ${uiState.liveMonitor.currentAppName ?: "Idle"}" else "Monitor paused — tap Settings to check",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (uiState.isServiceRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
+                        color = if (uiState.isServiceRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 IconButton(
                     onClick = onOpenSettings,
                     modifier = Modifier
@@ -127,6 +143,23 @@ fun GuardScreen(
                     Icon(Icons.Rounded.Settings, contentDescription = "Settings & Diagnostics")
                 }
             }
+        }
+
+        // Prominent Adaptive Detox Plan Card
+        item(key = "adaptive_detox_plan") {
+            AdaptiveDetoxPlanCard(
+                settings = settings,
+                plans = uiState.recoveryPlans,
+                isRecalculating = uiState.isRecalculatingDetox,
+                onToggleMaster = viewModel::toggleAdaptiveDetox,
+                onSelectPace = viewModel::selectDetoxPace,
+                onSelectStage = viewModel::selectDetoxStage,
+                onRecalculateBaseline = viewModel::recalculateDetoxBaseline,
+                onToggleSpeedBump = viewModel::setPreOpenSpeedBumpEnabled,
+                onToggleTrafficCaps = viewModel::setDailyOpenTrafficCapEnabled,
+                onToggleDimVeil = viewModel::setDopamineVeilEnabled,
+                onToggleIntentionCheck = viewModel::setIntentionTriggerCheckEnabled
+            )
         }
 
         // Bold Extreme Mode Control Deck
@@ -161,14 +194,25 @@ fun GuardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(Icons.Rounded.Headphones, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                         Spacer(Modifier.width(8.dp))
-                        Text("Headphone 60/60 Live Meter", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Headphone 60/60 Live Meter",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         "${uiState.audioSnapshot.volumePercent}%",
                         style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        softWrap = false,
                         color = when {
                             uiState.audioSnapshot.volumePercent >= 80 -> MaterialTheme.colorScheme.error
                             uiState.audioSnapshot.volumePercent >= 61 -> MaterialTheme.colorScheme.tertiary
@@ -187,25 +231,34 @@ fun GuardScreen(
                     text = "${uiState.audioSnapshot.deviceName} · ${if (uiState.audioSnapshot.isAudioPlaying) "Playing" else "Silent"} · ${earMin}m today · ${uiState.audioSnapshot.continuousListeningMinutes}m continuous",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 Spacer(Modifier.height(10.dp))
-                HealthToggleRow(Icons.Rounded.Headphones, "60/60 Ear Rule Guard", "Rest break after 60m continuous", settings.earGuardEnabled, viewModel::setEarGuardEnabled)
+                HealthToggleRow(Icons.Rounded.Timer, "60/60 Ear Rule Guard", "Rest break after 60m continuous", settings.earGuardEnabled, viewModel::setEarGuardEnabled)
                 Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.Headphones, "Auto-Safe Volume Limiter", "Headphone cap: ${settings.safeVolumeCapPercent}%", settings.autoSafeVolumeEnabled, viewModel::setAutoSafeVolumeEnabled)
+                HealthToggleRow(Icons.Rounded.VolumeDown, "Auto-Safe Volume Limiter", "Headphone cap: ${settings.safeVolumeCapPercent}%", settings.autoSafeVolumeEnabled, viewModel::setAutoSafeVolumeEnabled)
                 Slider(
                     value = settings.safeVolumeCapPercent.toFloat(),
                     onValueChange = { viewModel.setSafeVolumeCapPercent((it / 5).toInt() * 5) },
-                    valueRange = 40f..85f
+                    valueRange = 40f..85f,
+                    track = { sliderState ->
+                        SliderDefaults.Track(
+                            sliderState = sliderState,
+                            drawStopIndicator = {},
+                            thumbTrackGapSize = 0.dp
+                        )
+                    }
                 )
-                HealthToggleRow(Icons.Rounded.Headphones, "Strict Volume Lock", "Blocks Volume-Up key above cap (requires Accessibility)", settings.strictVolumeLockEnabled, viewModel::setStrictVolumeLockEnabled)
+                HealthToggleRow(Icons.Rounded.Lock, "Strict Volume Lock", "Blocks Volume-Up key above cap (requires Accessibility)", settings.strictVolumeLockEnabled, viewModel::setStrictVolumeLockEnabled)
                 Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.Headphones, "Apply Cap to Built-in Speaker", "Default off — headphones & earbuds only", settings.applyCapToSpeaker, viewModel::setApplyCapToSpeaker)
+                HealthToggleRow(Icons.Rounded.Speaker, "Apply Cap to Built-in Speaker", "Default off — headphones & earbuds only", settings.applyCapToSpeaker, viewModel::setApplyCapToSpeaker)
                 Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.Headphones, "Extreme Ear Guard", "Warn instantly at ≥80%", settings.extremeEarGuardEnabled, viewModel::setExtremeEarGuardEnabled)
+                HealthToggleRow(Icons.Rounded.WarningAmber, "Extreme Ear Guard", "Warn instantly at ≥80%", settings.extremeEarGuardEnabled, viewModel::setExtremeEarGuardEnabled)
                 Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.Headphones, "Force 10-Min Ear Rest Cutoff", "Audio Kill Switch on overuse", settings.forceEarRestCooldownEnabled, viewModel::setForceEarRestCooldownEnabled)
+                HealthToggleRow(Icons.Rounded.VolumeOff, "Force 10-Min Ear Rest Cutoff", "Audio Kill Switch on overuse", settings.forceEarRestCooldownEnabled, viewModel::setForceEarRestCooldownEnabled)
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = { PermissionHelper.launchSafely(context, PermissionHelper.bluetoothSettingsIntent()) },
@@ -235,27 +288,42 @@ fun GuardScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     com.focusguard.app.core.prefs.OverlayBackdropStyle.entries.forEach { style ->
-                        androidx.compose.material3.FilterChip(
-                            selected = settings.overlayBackdropStyle == style,
-                            onClick = { viewModel.setOverlayBackdropStyle(style) },
-                            label = {
-                                Text(
-                                    text = when (style) {
-                                        com.focusguard.app.core.prefs.OverlayBackdropStyle.FROSTED_PINE -> "Frosted Pine"
-                                        com.focusguard.app.core.prefs.OverlayBackdropStyle.SOFT_DARK_DIM -> "Soft Dim"
-                                        com.focusguard.app.core.prefs.OverlayBackdropStyle.WARM_AMBER -> "Warm Amber"
-                                    },
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    style = MaterialTheme.typography.labelSmall
+                        val selected = settings.overlayBackdropStyle == style
+                        val shortLabel = when (style) {
+                            com.focusguard.app.core.prefs.OverlayBackdropStyle.FROSTED_PINE -> "Pine"
+                            com.focusguard.app.core.prefs.OverlayBackdropStyle.SOFT_DARK_DIM -> "Soft Dim"
+                            com.focusguard.app.core.prefs.OverlayBackdropStyle.WARM_AMBER -> "Amber"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerLow
                                 )
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { viewModel.setOverlayBackdropStyle(style) }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = shortLabel,
+                                maxLines = 1,
+                                softWrap = false,
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        )
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -290,7 +358,14 @@ fun GuardScreen(
                 Slider(
                     value = settings.dailyRecreationalBudgetMinutes.toFloat(),
                     onValueChange = { viewModel.setDailyBudget((it / 5).toInt() * 5) },
-                    valueRange = 30f..180f
+                    valueRange = 30f..180f,
+                    track = { sliderState ->
+                        SliderDefaults.Track(
+                            sliderState = sliderState,
+                            drawStopIndicator = {},
+                            thumbTrackGapSize = 0.dp
+                        )
+                    }
                 )
                 HealthToggleRow(Icons.Rounded.TouchApp, "Study-to-Unlock Mode", "Earn ${settings.studyEarnBreakMinutes}m break per ${settings.studyEarnFocusMinutes}m study", settings.studyToUnlockEnabled, viewModel::setStudyToUnlockEnabled)
                 Spacer(Modifier.height(6.dp))
@@ -327,22 +402,33 @@ fun GuardScreen(
 
         // Tracked Distraction Apps with REAL PackageManager icons
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.padding(top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Tracked Apps", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "Tracked Apps",
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
                     OutlinedButton(
                         onClick = { viewModel.scanInstalledApps(context) },
                         enabled = !uiState.isScanningApps,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         if (uiState.isScanningApps) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Scan Apps")
+                        Text("Scan Apps", maxLines = 1, softWrap = false)
                     }
                 }
                 OutlinedTextField(
@@ -489,7 +575,13 @@ private fun TrackedAppCard(
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(app.appName, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    app.appName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
                 if (isWhitelisted) {
                     Spacer(Modifier.width(6.dp))
                     Box(
@@ -497,15 +589,18 @@ private fun TrackedAppCard(
                             .clip(RoundedCornerShape(50))
                             .background(MaterialTheme.colorScheme.primaryContainer)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) { Text("Study Safe", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
+                    ) { Text("Study Safe", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false) }
                 }
             }
             Text(
-                "Soft ${app.softLimitMinutes}m · Hard ${app.hardLimitMinutes}m · Cap ${app.dailyCapMinutes}m · Lock ${app.reentryCooldownMinutes}m",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                "${app.softLimitMinutes}m / ${app.hardLimitMinutes}m · Cap ${app.dailyCapMinutes}m · ${app.reentryCooldownMinutes}m lock",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
+        Spacer(Modifier.width(8.dp))
         Switch(checked = app.isDistractionApp, onCheckedChange = onToggle)
     }
 }

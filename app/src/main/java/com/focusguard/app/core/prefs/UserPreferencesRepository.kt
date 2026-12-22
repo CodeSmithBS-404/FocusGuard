@@ -124,6 +124,14 @@ data class GuardSettings(
     val pomodoroDeskAutoEnter: Boolean = false,
     val pomodoroDeskAutoDim: Boolean = true,
     val totalUrgesDefeated: Int = 0,
+    // Adaptive Detox Plan & Integrated Friction Toggles
+    val adaptiveDetoxEnabled: Boolean = true,
+    val detoxTaperingPaused: Boolean = false,
+    val detoxPaceName: String = "BALANCED",
+    val preOpenSpeedBumpEnabled: Boolean = true,
+    val dailyOpenTrafficCapEnabled: Boolean = true,
+    val dopamineVeilEnabled: Boolean = true,
+    val intentionTriggerCheckEnabled: Boolean = true,
     // Daily Study Goal & Weekly Streak Freeze
     val dailyStudyGoalMinutes: Int = 60,
     val streakFreezeUsedWeekKey: String = "",
@@ -200,6 +208,14 @@ class UserPreferencesRepository(private val context: Context) {
         val POMO_DESK_AUTO_ENTER = booleanPreferencesKey("pomo_desk_auto_enter")
         val POMO_DESK_AUTO_DIM = booleanPreferencesKey("pomo_desk_auto_dim")
         val TOTAL_URGES_DEFEATED = intPreferencesKey("total_urges_defeated")
+
+        val ADAPTIVE_DETOX_ENABLED = booleanPreferencesKey("adaptive_detox_enabled")
+        val DETOX_TAPERING_PAUSED = booleanPreferencesKey("detox_tapering_paused")
+        val DETOX_PACE_NAME = stringPreferencesKey("detox_pace_name")
+        val PRE_OPEN_SPEED_BUMP_ENABLED = booleanPreferencesKey("pre_open_speed_bump_enabled")
+        val DAILY_OPEN_TRAFFIC_CAP_ENABLED = booleanPreferencesKey("daily_open_traffic_cap_enabled")
+        val DOPAMINE_VEIL_ENABLED = booleanPreferencesKey("dopamine_veil_enabled")
+        val INTENTION_TRIGGER_CHECK_ENABLED = booleanPreferencesKey("intention_trigger_check_enabled")
 
         val DAILY_STUDY_GOAL_MIN = intPreferencesKey("daily_study_goal_min")
         val STREAK_FREEZE_WEEK_KEY = stringPreferencesKey("streak_freeze_week_key")
@@ -307,6 +323,14 @@ class UserPreferencesRepository(private val context: Context) {
             pomodoroDeskAutoEnter = prefs[Keys.POMO_DESK_AUTO_ENTER] ?: false,
             pomodoroDeskAutoDim = prefs[Keys.POMO_DESK_AUTO_DIM] ?: true,
             totalUrgesDefeated = prefs[Keys.TOTAL_URGES_DEFEATED] ?: 0,
+
+            adaptiveDetoxEnabled = prefs[Keys.ADAPTIVE_DETOX_ENABLED] ?: true,
+            detoxTaperingPaused = prefs[Keys.DETOX_TAPERING_PAUSED] ?: false,
+            detoxPaceName = prefs[Keys.DETOX_PACE_NAME] ?: "BALANCED",
+            preOpenSpeedBumpEnabled = prefs[Keys.PRE_OPEN_SPEED_BUMP_ENABLED] ?: true,
+            dailyOpenTrafficCapEnabled = prefs[Keys.DAILY_OPEN_TRAFFIC_CAP_ENABLED] ?: true,
+            dopamineVeilEnabled = prefs[Keys.DOPAMINE_VEIL_ENABLED] ?: true,
+            intentionTriggerCheckEnabled = prefs[Keys.INTENTION_TRIGGER_CHECK_ENABLED] ?: true,
 
             dailyStudyGoalMinutes = (prefs[Keys.DAILY_STUDY_GOAL_MIN] ?: 60).coerceIn(15, 480),
             streakFreezeUsedWeekKey = prefs[Keys.STREAK_FREEZE_WEEK_KEY] ?: "",
@@ -547,6 +571,34 @@ class UserPreferencesRepository(private val context: Context) {
         context.focusGuardDataStore.edit { prefs ->
             prefs[Keys.TOTAL_URGES_DEFEATED] = (prefs[Keys.TOTAL_URGES_DEFEATED] ?: 0) + 1
         }
+    }
+
+    suspend fun setAdaptiveDetoxEnabled(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.ADAPTIVE_DETOX_ENABLED] = enabled }
+    }
+
+    suspend fun setDetoxTaperingPaused(paused: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.DETOX_TAPERING_PAUSED] = paused }
+    }
+
+    suspend fun setDetoxPaceName(paceName: String) {
+        context.focusGuardDataStore.edit { it[Keys.DETOX_PACE_NAME] = paceName }
+    }
+
+    suspend fun setPreOpenSpeedBumpEnabled(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.PRE_OPEN_SPEED_BUMP_ENABLED] = enabled }
+    }
+
+    suspend fun setDailyOpenTrafficCapEnabled(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.DAILY_OPEN_TRAFFIC_CAP_ENABLED] = enabled }
+    }
+
+    suspend fun setDopamineVeilEnabled(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.DOPAMINE_VEIL_ENABLED] = enabled }
+    }
+
+    suspend fun setIntentionTriggerCheckEnabled(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.INTENTION_TRIGGER_CHECK_ENABLED] = enabled }
     }
 
     suspend fun setActiveSmartMode(mode: SmartModePreset) {

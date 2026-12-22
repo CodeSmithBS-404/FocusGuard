@@ -131,6 +131,7 @@ fun StudyScreen(container: AppContainer) {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             if (selectedTab == 1) {
                 FloatingActionButton(
@@ -360,7 +361,7 @@ private fun PomodoroTabContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(top = 8.dp, bottom = 32.dp),
+            .padding(top = 8.dp, bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -959,7 +960,7 @@ private fun TasksTabContent(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (upcoming.isNotEmpty()) {

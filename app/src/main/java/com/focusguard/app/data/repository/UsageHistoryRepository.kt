@@ -106,6 +106,26 @@ class UsageHistoryRepository(
         return snap.history.todayPerAppSeconds[packageName] ?: 0L
     }
 
+    fun getTodayAppOpens(packageName: String, today: LocalDate = LocalDate.now()): Int {
+        val snap = _snapshot.value
+        if (snap.dateKey != today.format(dateFormatter)) return 0
+        return snap.todayActivity.usedApps.firstOrNull { it.packageName == packageName }?.openCount ?: 0
+    }
+
+    fun getPerAppDailyMinutesLast7Days(): Map<String, List<Int>> {
+        val result = mutableMapOf<String, MutableList<Int>>()
+        cachedPastDays.forEach { dayEntity ->
+            decodeStringLongMap(dayEntity.perAppDistractionJson).forEach { (pkg, sec) ->
+                result.getOrPut(pkg) { mutableListOf() }.add((sec / 60L).toInt())
+            }
+        }
+        val snap = _snapshot.value
+        snap.todayActivity.usedApps.filter { it.isDistraction }.forEach { app ->
+            result.getOrPut(app.packageName) { mutableListOf() }.add((app.durationSeconds / 60L).toInt())
+        }
+        return result
+    }
+
     suspend fun syncFromSystem(
         whitelistedStudyApps: Set<String> = emptySet(),
         forceFullRefresh: Boolean = false

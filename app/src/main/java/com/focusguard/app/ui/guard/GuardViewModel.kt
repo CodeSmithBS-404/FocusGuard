@@ -38,6 +38,8 @@ data class GuardUiState(
     val audioSnapshot: AudioHealthSnapshot = AudioHealthSnapshot(),
     val earToday: EarHealthSummaryEntity = EarHealthSummaryEntity(dateKey = ""),
     val routines: List<com.focusguard.app.data.local.entity.ScheduledRoutineEntity> = emptyList(),
+    val recoveryPlans: List<com.focusguard.app.data.local.entity.AppRecoveryPlanEntity> = emptyList(),
+    val isRecalculatingDetox: Boolean = false,
     val syncedEventCount: Int = 0
 )
 
@@ -63,10 +65,12 @@ class GuardViewModel(
 
     private val searchQuery = MutableStateFlow("")
     private val isScanningApps = MutableStateFlow(false)
+    private val isRecalculatingDetox = MutableStateFlow(false)
     private val installedPackageSet = MutableStateFlow<Set<String>>(emptySet())
 
     init {
         refreshInstalledFlags()
+        ensureInitialDetoxPlans()
     }
 
     private fun refreshInstalledFlags() {
@@ -76,6 +80,22 @@ class GuardViewModel(
                 pm.getInstalledApplications(0).map { it.packageName }.toSet()
             }.getOrDefault(emptySet())
             installedPackageSet.value = installed
+        }
+    }
+
+    private fun ensureInitialDetoxPlans() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val distractionApps = container.appLimitRepository.getDistractionApps()
+            if (distractionApps.isEmpty()) return@launch
+            val weeklyMins = container.usageHistoryRepository.getPerAppDailyMinutesLast7Days()
+            val todayOpens = distractionApps.associate {
+                it.packageName to container.usageHistoryRepository.getTodayAppOpens(it.packageName)
+            }
+            container.recoveryRepository.ensurePlansFromHistory(
+                distractionApps = distractionApps,
+                weeklyAppMinutes = weeklyMins,
+                todayAppOpens = todayOpens
+            )
         }
     }
 
@@ -99,12 +119,18 @@ class GuardViewModel(
         GuardLiveSlice(live, audio, ear, synced.history.syncedEventCount, notes)
     }
 
+    private val recoveryFlow = combine(
+        container.recoveryRepository.observeAllPlans(),
+        isRecalculatingDetox
+    ) { plans, recalculating -> plans to recalculating }
+
     val uiState: StateFlow<GuardUiState> = combine(
         baseFlow,
         liveFlow,
         container.scheduledRoutineRepository.observeAllRoutines(),
-        installedPackageSet
-    ) { base, live, routines, installedSet ->
+        installedPackageSet,
+        recoveryFlow
+    ) { base, live, routines, installedSet, (plans, recalculating) ->
         val filtered = if (base.query.isBlank()) {
             base.apps
         } else {
@@ -136,6 +162,8 @@ class GuardViewModel(
             audioSnapshot = live.audio,
             earToday = live.earToday ?: EarHealthSummaryEntity(dateKey = ""),
             routines = routines,
+            recoveryPlans = plans.sortedByDescending { it.baselineDailyMinutes },
+            isRecalculatingDetox = recalculating,
             syncedEventCount = live.syncedEventCount
         )
     }.stateIn(
@@ -380,6 +408,82 @@ class GuardViewModel(
             container.preferencesRepository.setExtremeMode(active = false)
             container.headphoneMonitor.releaseAudioKillSwitch()
         }
+    }
+
+    // Adaptive Detox Plan controls
+    fun toggleAdaptiveDetox(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            container.preferencesRepository.setAdaptiveDetoxEnabled(enabled)
+            container.preferencesRepository.setDetoxTaperingPaused(!enabled)
+            container.recoveryRepository.setActiveForAll(enabled)
+            if (enabled) {
+                val apps = container.appLimitRepository.getDistractionApps()
+                val weeklyMins = container.usageHistoryRepository.getPerAppDailyMinutesLast7Days()
+                val todayOpens = apps.associate {
+                    it.packageName to container.usageHistoryRepository.getTodayAppOpens(it.packageName)
+                }
+                container.recoveryRepository.ensurePlansFromHistory(
+                    distractionApps = apps,
+                    weeklyAppMinutes = weeklyMins,
+                    todayAppOpens = todayOpens
+                )
+            }
+        }
+    }
+
+    fun selectDetoxPace(pace: com.focusguard.app.domain.recovery.RecoveryPace) {
+        viewModelScope.launch(Dispatchers.IO) {
+            container.preferencesRepository.setDetoxPaceName(pace.name)
+            container.recoveryRepository.updateAllPace(pace)
+        }
+    }
+
+    fun selectDetoxStage(stageLevel: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            container.recoveryRepository.setManualStageForAll(stageLevel)
+        }
+    }
+
+    fun recalculateDetoxBaseline() {
+        viewModelScope.launch(Dispatchers.IO) {
+            isRecalculatingDetox.value = true
+            try {
+                container.usageHistoryRepository.syncFromSystem(forceFullRefresh = true)
+                val apps = container.appLimitRepository.getDistractionApps()
+                val weeklyMins = container.usageHistoryRepository.getPerAppDailyMinutesLast7Days()
+                val todayOpens = apps.associate {
+                    it.packageName to container.usageHistoryRepository.getTodayAppOpens(it.packageName)
+                }
+                val pace = runCatching {
+                    com.focusguard.app.domain.recovery.RecoveryPace.valueOf(uiState.value.settings.detoxPaceName)
+                }.getOrDefault(com.focusguard.app.domain.recovery.RecoveryPace.BALANCED)
+                container.recoveryRepository.recalculatePlansFromHistory(
+                    distractionApps = apps,
+                    weeklyAppMinutes = weeklyMins,
+                    todayAppOpens = todayOpens,
+                    pace = pace,
+                    isActive = uiState.value.settings.adaptiveDetoxEnabled && !uiState.value.settings.detoxTaperingPaused
+                )
+            } finally {
+                isRecalculatingDetox.value = false
+            }
+        }
+    }
+
+    fun setPreOpenSpeedBumpEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setPreOpenSpeedBumpEnabled(enabled) }
+    }
+
+    fun setDailyOpenTrafficCapEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setDailyOpenTrafficCapEnabled(enabled) }
+    }
+
+    fun setDopamineVeilEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setDopamineVeilEnabled(enabled) }
+    }
+
+    fun setIntentionTriggerCheckEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setIntentionTriggerCheckEnabled(enabled) }
     }
 
     // Study-to-Unlock controls

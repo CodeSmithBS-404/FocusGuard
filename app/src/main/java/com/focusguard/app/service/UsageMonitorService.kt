@@ -63,6 +63,7 @@ class UsageMonitorService : LifecycleService() {
     private var lastFlushMillis: Long = System.currentTimeMillis()
     private var strictBlockedLastPkg: String? = null
     private var preWarningShownForPkg: String? = null
+    private var speedBumpShownForPkg: String? = null
     private var screenLoopJob: Job? = null
     private var earLoopJob: Job? = null
     private var ignoredSystemPackages: Set<String> = emptySet()
@@ -83,6 +84,7 @@ class UsageMonitorService : LifecycleService() {
             pendingDangerEarSec = 0L
             strictBlockedLastPkg = null
             preWarningShownForPkg = null
+            speedBumpShownForPkg = null
             lastEventPollMillis = startOfDayMillis
             container.usageHistoryRepository.resetIfDateChanged(today)
             container.overlayManager.dismissDistractionOverlay()
@@ -116,6 +118,7 @@ class UsageMonitorService : LifecycleService() {
                     currentForegroundPackage = null
                     strictBlockedLastPkg = null
                     preWarningShownForPkg = null
+                    speedBumpShownForPkg = null
                     _activeDistractionApp.value = null
                     container.overlayManager.dismissDistractionOverlay()
                     container.headphoneMonitor.releaseMediaPause()
@@ -538,14 +541,15 @@ class UsageMonitorService : LifecycleService() {
 
         // Low-Stimulation Dopamine-Drain Veil at >= 70% of daily cap (auto-dismissed on exit)
         val capSec = appLimit.dailyCapMinutes.coerceAtLeast(1) * 60L
-        val recoveryPlan = container.recoveryRepository.getPlan(fgPkg)
+        val detoxActive = settings.adaptiveDetoxEnabled && !settings.detoxTaperingPaused
+        val recoveryPlan = if (detoxActive) container.recoveryRepository.getPlan(fgPkg) else null
         val effectiveCapSec = if (recoveryPlan != null && recoveryPlan.isActive && !recoveryPlan.isPaused) {
             minOf(capSec, recoveryPlan.currentDailyMinutesCap.coerceAtLeast(5) * 60L)
         } else {
             capSec
         }
-        val stageLevel = recoveryPlan?.stageLevel ?: 1
-        if (stageLevel >= 3 && todaySeconds >= (effectiveCapSec * 0.7f).toLong()) {
+        val effectiveCapMinutes = (effectiveCapSec / 60L).toInt().coerceAtLeast(5)
+        if (settings.dopamineVeilEnabled && todaySeconds >= (effectiveCapSec * 0.7f).toLong()) {
             container.overlayManager.showDopamineDrainVeil()
         } else {
             container.overlayManager.dismissDopamineDrainVeil()
@@ -557,7 +561,7 @@ class UsageMonitorService : LifecycleService() {
             deltaSeconds = deltaSeconds,
             softLimitMinutes = appLimit.softLimitMinutes,
             hardLimitMinutes = appLimit.hardLimitMinutes,
-            dailyCapMinutes = appLimit.dailyCapMinutes,
+            dailyCapMinutes = effectiveCapMinutes,
             todayTotalSeconds = todaySeconds,
             cooldownMinutes = appLimit.cooldownMinutes,
             intentionalLaunchEnabled = settings.intentionalLaunchEnabled
@@ -682,7 +686,37 @@ class UsageMonitorService : LifecycleService() {
                 }
             }
 
-            MonitorAction.None -> Unit
+            MonitorAction.None -> {
+                if (detoxActive &&
+                    speedBumpShownForPkg != fgPkg &&
+                    !container.overlayManager.isDistractionOverlayShowing &&
+                    (settings.preOpenSpeedBumpEnabled || settings.intentionTriggerCheckEnabled || settings.dailyOpenTrafficCapEnabled)
+                ) {
+                    speedBumpShownForPkg = fgPkg
+                    val todayOpens = container.usageHistoryRepository.getTodayAppOpens(fgPkg, currentTrackingDate).coerceAtLeast(1)
+                    val dailyOpensCap = (recoveryPlan?.currentDailyOpensCap ?: 12).coerceAtLeast(1)
+                    val remainingMin = ((effectiveCapSec - todaySeconds).coerceAtLeast(0L) / 60L).toInt()
+                    val stageObj = com.focusguard.app.domain.recovery.RecoveryStage.fromLevel(recoveryPlan?.stageLevel ?: 2)
+                    val pauseSecs = stageObj.speedBumpSeconds.coerceIn(3, 8)
+                    val overTrafficCap = settings.dailyOpenTrafficCapEnabled && todayOpens > dailyOpensCap
+                    if (settings.preOpenSpeedBumpEnabled || settings.intentionTriggerCheckEnabled || overTrafficCap) {
+                        container.overlayManager.showPreOpenSpeedBump(
+                            appName = appLimit.appName,
+                            visitNumber = todayOpens,
+                            dailyOpensCap = dailyOpensCap,
+                            remainingMinutes = remainingMin,
+                            pauseSeconds = if (overTrafficCap) pauseSecs.coerceAtLeast(6) else pauseSecs,
+                            onNevermindClose = { container.pomodoroTimerManager.recordUrgeDefeated() },
+                            onTriggerChosen = { triggerLabel ->
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    container.recoveryRepository.logTrigger(fgPkg, triggerLabel)
+                                }
+                            },
+                            onContinue = {}
+                        )
+                    }
+                }
+            }
         }
 
         flushIfDue(now)
@@ -697,6 +731,7 @@ class UsageMonitorService : LifecycleService() {
         _activeDistractionApp.value = null
         strictBlockedLastPkg = null
         preWarningShownForPkg = null
+        speedBumpShownForPkg = null
         if (wasInDistraction || container.overlayManager.isDistractionOverlayShowing) {
             container.overlayManager.dismissDistractionOverlay()
             if (!container.pomodoroTimerManager.state.value.isFocusRunning) {

@@ -115,11 +115,14 @@ fun ExtremeModeSection(
                     PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent())
                 },
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 10.dp)
             ) {
                 Text(
                     if (permissions.hasAccessibilityEnabled) "Instant Guard ON" else "Instant Guard",
-                    style = MaterialTheme.typography.labelSmall
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -141,15 +144,18 @@ fun ExtremeModeSection(
                     }
                 },
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 10.dp)
             ) {
                 Text(
                     when {
-                        permissions.hasDeviceAdminEnabled && !isActive -> "Disable Uninstall Lock"
+                        permissions.hasDeviceAdminEnabled && !isActive -> "Disable Lock"
                         permissions.hasDeviceAdminEnabled -> "Uninstall Lock ON"
                         else -> "Uninstall Lock"
                     },
-                    style = MaterialTheme.typography.labelSmall
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

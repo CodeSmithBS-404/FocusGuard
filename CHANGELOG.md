@@ -6,6 +6,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [3.5.0] - 2026-12-22
+
+### Added
+- **Visible Adaptive Detox Plan Card in Guard (`AdaptiveDetoxPlanCard`):**
+  - Added a prominent **Adaptive Detox Plan** deck right at the top of the **Guard** tab featuring a master active/pause toggle + stage/pace badge, visual **5-Stage Toughness Ladder** (`1 Aware · 2 Pause · 3 Traffic · 4 Rewire · 5 Master`), single-line **Pace Picker** chips (*Gentle -8%*, *Balanced -12%*, *Focused -18%*), real **7-Day Baseline & Live Tapering Summary** with a **Recalculate** button, and 4 integrated friction toggles (*Pre-Open Speed Bump*, *Daily Open / Traffic Caps*, *Low-Stimulation Dim Veil*, *Intention & Trigger Check*).
+- **Compact Detox Progress Card on Home:**
+  - Shows current Recovery Stage, `% reduction vs. baseline` (time & opens), and clean-day streak right above **Surf an Urge**, tapping directly into the Guard tab.
+- **Live Friction Toggle Wiring (`UsageMonitorService` + DataStore):**
+  - Wired the new DataStore toggles cleanly into the background service to gate Pre-Open Speed Bumps, Daily Open Traffic Caps, Intention Trigger logging, and the ≥70% Dopamine-Drain Veil without modifying the Room v7 schema.
+
+### Fixed
+- **Huge Empty Bottom Scroll Gap Across All Tabs:**
+  - Removed doubled `104.dp` bottom padding inside `Home`, `Guard`, `Insights`, `Notes`, and `Study` Tasks (root `Scaffold` already supplies `innerPadding`) and set `contentWindowInsets = WindowInsets(0, 0, 0, 0)` on nested `Scaffold`s (`Study`, `Notes`). Every tab now scrolls cleanly ~`20.dp` above the bottom navigation bar.
+- **Guard > Scheduled Focus Routines (`+ Add` Button):**
+  - Weighted the title row and applied single-line `contentPadding` on `+ Add` so it never stacks vertically.
+- **Guard > Normal Mode Backdrop Selector Chips:**
+  - Shortened labels to crisp centered pills (**Pine**, **Soft Dim**, **Amber**) with `12.sp`, `maxLines = 1`, `softWrap = false` and zero clipping on narrow phones.
+- **Guard > Tracked Apps Subtitle & Header:**
+  - Reformatted app row subtitles to a compact single line (`10m / 15m · Cap 30m · 5m lock`) with `12.sp`, `maxLines = 1`, and `TextOverflow.Ellipsis` to eliminate orphan `"5m"` wraps; added clean top breathing space to the `Tracked Apps` / `Scan Apps` header.
+- **Guard > Headphone 60/60 Card:**
+  - Replaced all 6 repeated headphone icons with distinct Material Rounded icons (`Timer`, `VolumeDown`, `Lock`, `Speaker`, `WarningAmber`, `VolumeOff`).
+  - Removed the stray right-end Material 3 stop indicator dot on both the headphone volume cap and daily recreational budget sliders (`drawStopIndicator = {}`, `thumbTrackGapSize = 0.dp`).
+- **Home > Surf an Urge Card:**
+  - Tightened subtitle to `"4-7-8 breathing to outlast cravings"` (`maxLines = 2`) with zero mid-word clipping.
+- **Guard > Extreme Mode Toolkit Buttons:**
+  - Polished single-line labels and padding so *Instant Guard* and *Uninstall Lock* / *Disable Lock* never wrap awkwardly.
+
+---
+
 ## [3.4.0] - 2026-12-22
 
 ### Fixed

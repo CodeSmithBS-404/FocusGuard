@@ -12,5 +12,6 @@ class StudyTaskRepository(private val dao: StudyTaskDao) {
     suspend fun addTask(task: StudyTaskEntity): Long = dao.insertTask(task)
     suspend fun updateTask(task: StudyTaskEntity) = dao.updateTask(task)
     suspend fun setTaskCompleted(id: Long, completed: Boolean) = dao.setTaskCompleted(id, completed)
+    suspend fun incrementCompletedPomodoros(id: Long) = dao.incrementCompletedPomodoros(id)
     suspend fun deleteTask(task: StudyTaskEntity) = dao.deleteTask(task)
 }

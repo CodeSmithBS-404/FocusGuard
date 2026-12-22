@@ -6,6 +6,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.focusguard.app.FocusGuardApplication
 import com.focusguard.app.core.notifications.NotificationHelper
+import com.focusguard.app.service.UsageMonitorService
 import kotlinx.coroutines.flow.first
 
 class EyeCareWorker(
@@ -19,9 +20,18 @@ class EyeCareWorker(
         if (!settings.eyeCareEnabled) return Result.success()
 
         val pm = applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (pm.isInteractive) {
-            NotificationHelper.showEyeCareNotification(applicationContext)
+        if (!pm.isInteractive) return Result.success()
+
+        // Default: only fire 20-20-20 eye-rest alerts inside tracked distraction apps or active Study Timer!
+        if (settings.eyeRestTrackedAppsOnly) {
+            val inTrackedApp = UsageMonitorService.activeDistractionApp.value != null
+            val inPomodoroFocus = app.container.pomodoroTimerManager.state.value.isFocusRunning
+            if (!inTrackedApp && !inPomodoroFocus) {
+                return Result.success()
+            }
         }
+
+        NotificationHelper.showEyeCareNotification(applicationContext)
         return Result.success()
     }
 }

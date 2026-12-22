@@ -37,6 +37,19 @@ enum class SoundscapeMode {
     GENTLE_RAIN
 }
 
+enum class OverlayBackdropStyle(val label: String) {
+    RED_STOP_WASH("Red Stop Wash"),
+    CALMING_GREEN_WASH("Calming Green"),
+    DARK_BLUR("Dark Blur")
+}
+
+enum class ThemeAccent(val label: String) {
+    CRIMSON_RED("Crimson Red"),
+    EMERALD_MINT("Emerald Mint"),
+    WARM_AMBER("Warm Amber"),
+    SAPPHIRE_BLUE("Sapphire Blue")
+}
+
 data class GuardSettings(
     val onboardingCompleted: Boolean = false,
     val dailyRecreationalBudgetMinutes: Int = 75,
@@ -44,6 +57,7 @@ data class GuardSettings(
     val defaultSessionHardMinutes: Int = 15,
     val cooldownMinutes: Int = 3,
     val eyeCareEnabled: Boolean = true,
+    val eyeRestTrackedAppsOnly: Boolean = true,
     val intentionalLaunchEnabled: Boolean = false,
     val bedtimeGuardEnabled: Boolean = true,
     val bedtimeHour: Int = 23,
@@ -51,6 +65,10 @@ data class GuardSettings(
     val strictStudyLockActive: Boolean = false,
     val strictStudyEndsAtMillis: Long = 0L,
     val monitorServiceEnabled: Boolean = true,
+    // Overlays & Call-Safe Media Auto-Pause
+    val overlayBackdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.RED_STOP_WASH,
+    val softRedTintWarningEnabled: Boolean = true,
+    val autoPauseMediaEnabled: Boolean = true,
     // Ear Health (WHO 60/60)
     val earGuardEnabled: Boolean = true,
     val safeVolumeCapPercent: Int = 60,
@@ -72,10 +90,21 @@ data class GuardSettings(
     val earnedBreakSeconds: Long = 0L,
     val studyEarnFocusMinutes: Int = 25,
     val studyEarnBreakMinutes: Int = 10,
+    // Full Pomodoro Engine preferences
+    val pomodoroFocusMinutes: Int = 25,
+    val pomodoroShortBreakMinutes: Int = 5,
+    val pomodoroLongBreakMinutes: Int = 15,
+    val pomodoroRoundsBeforeLongBreak: Int = 4,
+    val pomodoroAutoStartBreaks: Boolean = false,
+    val pomodoroAutoStartNextFocus: Boolean = false,
+    val pomodoroKeepBreaksLocked: Boolean = false,
+    val pomodoroAutoDndEnabled: Boolean = false,
+    val totalUrgesDefeated: Int = 0,
     // Smart Modes, Soundscape, Theme & Streaks
     val activeSmartMode: SmartModePreset = SmartModePreset.NONE,
     val soundscapeMode: SoundscapeMode = SoundscapeMode.OFF,
     val darkThemeEnabled: Boolean = true,
+    val themeAccent: ThemeAccent = ThemeAccent.CRIMSON_RED,
     val currentStudyStreakDays: Int = 0,
     val longestStudyStreakDays: Int = 0,
     val lastStudyDateKey: String = ""
@@ -90,6 +119,7 @@ class UserPreferencesRepository(private val context: Context) {
         val DEFAULT_HARD_MIN = intPreferencesKey("default_hard_min")
         val COOLDOWN_MIN = intPreferencesKey("cooldown_min")
         val EYE_CARE_ENABLED = booleanPreferencesKey("eye_care_enabled")
+        val EYE_REST_TRACKED_ONLY = booleanPreferencesKey("eye_rest_tracked_only")
         val INTENTIONAL_LAUNCH_ENABLED = booleanPreferencesKey("intentional_launch_enabled")
         val BEDTIME_GUARD_ENABLED = booleanPreferencesKey("bedtime_guard_enabled")
         val BEDTIME_HOUR = intPreferencesKey("bedtime_hour")
@@ -97,6 +127,10 @@ class UserPreferencesRepository(private val context: Context) {
         val STRICT_STUDY_LOCK_ACTIVE = booleanPreferencesKey("strict_study_lock_active")
         val STRICT_STUDY_ENDS_AT = longPreferencesKey("strict_study_ends_at")
         val MONITOR_SERVICE_ENABLED = booleanPreferencesKey("monitor_service_enabled")
+
+        val OVERLAY_BACKDROP_STYLE = stringPreferencesKey("overlay_backdrop_style")
+        val SOFT_RED_TINT_ENABLED = booleanPreferencesKey("soft_red_tint_enabled")
+        val AUTO_PAUSE_MEDIA_ENABLED = booleanPreferencesKey("auto_pause_media_enabled")
 
         val EAR_GUARD_ENABLED = booleanPreferencesKey("ear_guard_enabled")
         val SAFE_VOLUME_CAP_PERCENT = intPreferencesKey("safe_volume_cap_percent")
@@ -119,9 +153,20 @@ class UserPreferencesRepository(private val context: Context) {
         val STUDY_EARN_FOCUS_MIN = intPreferencesKey("study_earn_focus_min")
         val STUDY_EARN_BREAK_MIN = intPreferencesKey("study_earn_break_min")
 
+        val POMO_FOCUS_MIN = intPreferencesKey("pomo_focus_min")
+        val POMO_SHORT_BREAK_MIN = intPreferencesKey("pomo_short_break_min")
+        val POMO_LONG_BREAK_MIN = intPreferencesKey("pomo_long_break_min")
+        val POMO_ROUNDS_BEFORE_LONG = intPreferencesKey("pomo_rounds_before_long")
+        val POMO_AUTO_START_BREAKS = booleanPreferencesKey("pomo_auto_start_breaks")
+        val POMO_AUTO_START_NEXT_FOCUS = booleanPreferencesKey("pomo_auto_start_next_focus")
+        val POMO_KEEP_BREAKS_LOCKED = booleanPreferencesKey("pomo_keep_breaks_locked")
+        val POMO_AUTO_DND = booleanPreferencesKey("pomo_auto_dnd")
+        val TOTAL_URGES_DEFEATED = intPreferencesKey("total_urges_defeated")
+
         val ACTIVE_SMART_MODE = stringPreferencesKey("active_smart_mode")
         val SOUNDSCAPE_MODE = stringPreferencesKey("soundscape_mode")
         val DARK_THEME_ENABLED = booleanPreferencesKey("dark_theme_enabled")
+        val THEME_ACCENT = stringPreferencesKey("theme_accent")
         val CURRENT_STREAK_DAYS = intPreferencesKey("current_streak_days")
         val LONGEST_STREAK_DAYS = intPreferencesKey("longest_streak_days")
         val LAST_STUDY_DATE_KEY = stringPreferencesKey("last_study_date_key")
@@ -135,6 +180,7 @@ class UserPreferencesRepository(private val context: Context) {
             defaultSessionHardMinutes = prefs[Keys.DEFAULT_HARD_MIN] ?: 15,
             cooldownMinutes = prefs[Keys.COOLDOWN_MIN] ?: 3,
             eyeCareEnabled = prefs[Keys.EYE_CARE_ENABLED] ?: true,
+            eyeRestTrackedAppsOnly = prefs[Keys.EYE_REST_TRACKED_ONLY] ?: true,
             intentionalLaunchEnabled = prefs[Keys.INTENTIONAL_LAUNCH_ENABLED] ?: false,
             bedtimeGuardEnabled = prefs[Keys.BEDTIME_GUARD_ENABLED] ?: true,
             bedtimeHour = prefs[Keys.BEDTIME_HOUR] ?: 23,
@@ -142,6 +188,12 @@ class UserPreferencesRepository(private val context: Context) {
             strictStudyLockActive = prefs[Keys.STRICT_STUDY_LOCK_ACTIVE] ?: false,
             strictStudyEndsAtMillis = prefs[Keys.STRICT_STUDY_ENDS_AT] ?: 0L,
             monitorServiceEnabled = prefs[Keys.MONITOR_SERVICE_ENABLED] ?: true,
+
+            overlayBackdropStyle = prefs[Keys.OVERLAY_BACKDROP_STYLE]
+                ?.let { runCatching { OverlayBackdropStyle.valueOf(it) }.getOrNull() }
+                ?: OverlayBackdropStyle.RED_STOP_WASH,
+            softRedTintWarningEnabled = prefs[Keys.SOFT_RED_TINT_ENABLED] ?: true,
+            autoPauseMediaEnabled = prefs[Keys.AUTO_PAUSE_MEDIA_ENABLED] ?: true,
 
             earGuardEnabled = prefs[Keys.EAR_GUARD_ENABLED] ?: true,
             safeVolumeCapPercent = prefs[Keys.SAFE_VOLUME_CAP_PERCENT] ?: 60,
@@ -166,6 +218,16 @@ class UserPreferencesRepository(private val context: Context) {
             studyEarnFocusMinutes = prefs[Keys.STUDY_EARN_FOCUS_MIN] ?: 25,
             studyEarnBreakMinutes = prefs[Keys.STUDY_EARN_BREAK_MIN] ?: 10,
 
+            pomodoroFocusMinutes = (prefs[Keys.POMO_FOCUS_MIN] ?: 25).coerceIn(1, 180),
+            pomodoroShortBreakMinutes = (prefs[Keys.POMO_SHORT_BREAK_MIN] ?: 5).coerceIn(1, 60),
+            pomodoroLongBreakMinutes = (prefs[Keys.POMO_LONG_BREAK_MIN] ?: 15).coerceIn(5, 90),
+            pomodoroRoundsBeforeLongBreak = (prefs[Keys.POMO_ROUNDS_BEFORE_LONG] ?: 4).coerceIn(2, 8),
+            pomodoroAutoStartBreaks = prefs[Keys.POMO_AUTO_START_BREAKS] ?: false,
+            pomodoroAutoStartNextFocus = prefs[Keys.POMO_AUTO_START_NEXT_FOCUS] ?: false,
+            pomodoroKeepBreaksLocked = prefs[Keys.POMO_KEEP_BREAKS_LOCKED] ?: false,
+            pomodoroAutoDndEnabled = prefs[Keys.POMO_AUTO_DND] ?: false,
+            totalUrgesDefeated = prefs[Keys.TOTAL_URGES_DEFEATED] ?: 0,
+
             activeSmartMode = prefs[Keys.ACTIVE_SMART_MODE]
                 ?.let { runCatching { SmartModePreset.valueOf(it) }.getOrNull() }
                 ?: SmartModePreset.NONE,
@@ -173,6 +235,9 @@ class UserPreferencesRepository(private val context: Context) {
                 ?.let { runCatching { SoundscapeMode.valueOf(it) }.getOrNull() }
                 ?: SoundscapeMode.OFF,
             darkThemeEnabled = prefs[Keys.DARK_THEME_ENABLED] ?: true,
+            themeAccent = prefs[Keys.THEME_ACCENT]
+                ?.let { runCatching { ThemeAccent.valueOf(it) }.getOrNull() }
+                ?: ThemeAccent.CRIMSON_RED,
             currentStudyStreakDays = prefs[Keys.CURRENT_STREAK_DAYS] ?: 0,
             longestStudyStreakDays = prefs[Keys.LONGEST_STREAK_DAYS] ?: 0,
             lastStudyDateKey = prefs[Keys.LAST_STUDY_DATE_KEY] ?: ""
@@ -195,6 +260,22 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setEyeCareEnabled(enabled: Boolean) {
         context.focusGuardDataStore.edit { it[Keys.EYE_CARE_ENABLED] = enabled }
+    }
+
+    suspend fun setEyeRestTrackedAppsOnly(trackedOnly: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.EYE_REST_TRACKED_ONLY] = trackedOnly }
+    }
+
+    suspend fun setOverlayBackdropStyle(style: OverlayBackdropStyle) {
+        context.focusGuardDataStore.edit { it[Keys.OVERLAY_BACKDROP_STYLE] = style.name }
+    }
+
+    suspend fun setSoftRedTintWarningEnabled(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.SOFT_RED_TINT_ENABLED] = enabled }
+    }
+
+    suspend fun setAutoPauseMediaEnabled(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.AUTO_PAUSE_MEDIA_ENABLED] = enabled }
     }
 
     suspend fun setIntentionalLaunchEnabled(enabled: Boolean) {
@@ -262,6 +343,10 @@ class UserPreferencesRepository(private val context: Context) {
         context.focusGuardDataStore.edit { it[Keys.DARK_THEME_ENABLED] = enabled }
     }
 
+    suspend fun setThemeAccent(accent: ThemeAccent) {
+        context.focusGuardDataStore.edit { it[Keys.THEME_ACCENT] = accent.name }
+    }
+
     suspend fun setNormalModeAutoForceExit(enabled: Boolean) {
         context.focusGuardDataStore.edit { it[Keys.NORMAL_MODE_AUTO_FORCE_EXIT] = enabled }
     }
@@ -293,6 +378,42 @@ class UserPreferencesRepository(private val context: Context) {
         context.focusGuardDataStore.edit {
             it[Keys.STUDY_EARN_FOCUS_MIN] = focusMinutes.coerceIn(10, 90)
             it[Keys.STUDY_EARN_BREAK_MIN] = breakMinutes.coerceIn(2, 30)
+        }
+    }
+
+    suspend fun setPomodoroConfig(
+        focusMinutes: Int,
+        shortBreakMinutes: Int,
+        longBreakMinutes: Int,
+        roundsBeforeLongBreak: Int
+    ) {
+        context.focusGuardDataStore.edit {
+            it[Keys.POMO_FOCUS_MIN] = focusMinutes.coerceIn(1, 180)
+            it[Keys.POMO_SHORT_BREAK_MIN] = shortBreakMinutes.coerceIn(1, 60)
+            it[Keys.POMO_LONG_BREAK_MIN] = longBreakMinutes.coerceIn(5, 90)
+            it[Keys.POMO_ROUNDS_BEFORE_LONG] = roundsBeforeLongBreak.coerceIn(2, 8)
+        }
+    }
+
+    suspend fun setPomodoroAutoStartBreaks(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.POMO_AUTO_START_BREAKS] = enabled }
+    }
+
+    suspend fun setPomodoroAutoStartNextFocus(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.POMO_AUTO_START_NEXT_FOCUS] = enabled }
+    }
+
+    suspend fun setPomodoroKeepBreaksLocked(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.POMO_KEEP_BREAKS_LOCKED] = enabled }
+    }
+
+    suspend fun setPomodoroAutoDndEnabled(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.POMO_AUTO_DND] = enabled }
+    }
+
+    suspend fun incrementTotalUrgesDefeated() {
+        context.focusGuardDataStore.edit { prefs ->
+            prefs[Keys.TOTAL_URGES_DEFEATED] = (prefs[Keys.TOTAL_URGES_DEFEATED] ?: 0) + 1
         }
     }
 

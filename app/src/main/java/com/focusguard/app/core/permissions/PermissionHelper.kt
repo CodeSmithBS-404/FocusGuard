@@ -179,6 +179,14 @@ object PermissionHelper {
     fun bluetoothSettingsIntent(): Intent =
         Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
 
+    fun hasNotificationPolicyAccess(context: Context): Boolean {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        return nm.isNotificationPolicyAccessGranted
+    }
+
+    fun notificationPolicySettingsIntent(): Intent =
+        Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+
     fun deviceAdminIntent(context: Context): Intent =
         Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
             putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(context, FocusDeviceAdminReceiver::class.java))

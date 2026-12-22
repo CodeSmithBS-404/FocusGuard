@@ -62,19 +62,25 @@ class UsageMonitorService : LifecycleService() {
 
     private var lastFlushMillis: Long = System.currentTimeMillis()
     private var strictBlockedLastPkg: String? = null
+    private var preWarningShownForPkg: String? = null
     private var screenLoopJob: Job? = null
     private var earLoopJob: Job? = null
+    private var ignoredSystemPackages: Set<String> = emptySet()
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val now = System.currentTimeMillis()
+            val container = (application as FocusGuardApplication).container
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     isScreenInteractive = false
                     sessionTracker.onScreenStateChanged(false, now)
                     currentForegroundPackage = null
                     strictBlockedLastPkg = null
+                    preWarningShownForPkg = null
                     _activeDistractionApp.value = null
+                    container.overlayManager.dismissDistractionOverlay()
+                    container.headphoneMonitor.releaseMediaPause()
                     LiveMonitorBridge.update {
                         it.copy(
                             isScreenInteractive = false,
@@ -93,6 +99,7 @@ class UsageMonitorService : LifecycleService() {
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     isScreenInteractive = true
                     sessionTracker.onScreenStateChanged(true, now)
+                    container.pomodoroTimerManager.syncFromClock()
                     LiveMonitorBridge.update {
                         it.copy(isScreenInteractive = true, lastUpdatedMillis = now)
                     }
@@ -105,11 +112,12 @@ class UsageMonitorService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         _isRunning.value = true
+        ignoredSystemPackages = discoverIgnoredPackages()
         LiveMonitorBridge.update { it.copy(isServiceRunning = true) }
 
         val notification = NotificationHelper.buildMonitorForegroundNotification(
             context = this,
-            statusText = "Protecting focus & ear health calmly"
+            statusText = "Guard Active · Protecting focus & ear health"
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -139,22 +147,26 @@ class UsageMonitorService : LifecycleService() {
 
         container.headphoneMonitor.start()
 
-        // Hook opt-in FocusAccessibilityService for ~0.1s instant detection
+        // Hook opt-in FocusAccessibilityService for ~0.1s instant detection & auto-dismiss on exit
         LiveMonitorBridge.onInstantForegroundChanged = { pkg ->
             if (pkg != currentForegroundPackage) {
                 lifecycleScope.launch(Dispatchers.IO) { flushBatchedLogs(System.currentTimeMillis()) }
             }
             currentForegroundPackage = pkg
             strictBlockedLastPkg = null
+            preWarningShownForPkg = null
             lifecycleScope.launch(Dispatchers.IO) { evaluateForeground(deltaSeconds = 0L) }
         }
 
-        // Hook Task Due reminder overlay (plus Force-Exit option) when inside a distraction app
+        // Hook Task Due reminder overlay STRICTLY when inside an actively tracked distraction app
         TaskReminderReceiver.taskDueListener = { title, subject ->
             val activePkg = _activeDistractionApp.value
             if (activePkg != null) {
                 lifecycleScope.launch(Dispatchers.IO) {
                     val settings = container.preferencesRepository.settings.first()
+                    if (settings.autoPauseMediaEnabled) {
+                        container.headphoneMonitor.pauseMediaSafely()
+                    }
                     if (settings.normalModeAutoForceExit) {
                         val pinned = container.studyNoteRepository.getPinnedFocusNote()
                         container.overlayManager.showAutoForceExitCountdown(
@@ -162,7 +174,9 @@ class UsageMonitorService : LifecycleService() {
                             reasonLabel = "Study reminder due: $title",
                             nextTaskTitle = title,
                             pinnedNoteTitle = pinned?.title ?: "Today's Study Focus",
-                            countdownSeconds = 5
+                            backdropStyle = settings.overlayBackdropStyle,
+                            countdownSeconds = 5,
+                            onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                         )
                     } else {
                         container.overlayManager.showTaskDueOverlay(title, subject)
@@ -204,7 +218,27 @@ class UsageMonitorService : LifecycleService() {
         earLoopJob?.cancel()
         runCatching { unregisterReceiver(screenReceiver) }
         val container = (application as FocusGuardApplication).container
+        container.overlayManager.dismissDistractionOverlay()
         container.headphoneMonitor.stop()
+    }
+
+    private fun discoverIgnoredPackages(): Set<String> {
+        val ignored = mutableSetOf(
+            packageName,
+            "com.android.systemui",
+            "android",
+            "com.android.settings",
+            "com.samsung.android.settings",
+            "com.miui.securitycenter"
+        )
+        runCatching {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            packageManager.queryIntentActivities(homeIntent, 0).forEach { info ->
+                info.activityInfo?.packageName?.let { ignored.add(it) }
+            }
+        }
+        ignored.addAll(ExtremeSafetyPolicy.discoverEmergencyPackages(this))
+        return ignored
     }
 
     private fun primeInitialForeground() {
@@ -240,6 +274,9 @@ class UsageMonitorService : LifecycleService() {
         val now = System.currentTimeMillis()
         val settings = container.preferencesRepository.settings.first()
 
+        // Keep background Pomodoro countdown completely drift-free
+        container.pomodoroTimerManager.syncFromClock()
+
         val extremeActive = if (settings.extremeModeActive && now >= settings.extremeModeEndsAtMillis) {
             container.preferencesRepository.setExtremeMode(active = false)
             container.headphoneMonitor.releaseAudioKillSwitch()
@@ -248,9 +285,6 @@ class UsageMonitorService : LifecycleService() {
             settings.extremeModeActive
         }
 
-        if (deltaSeconds > 0L && settings.eyeCareEnabled && sessionTracker.onScreenTick(deltaSeconds, true)) {
-            NotificationHelper.showEyeCareNotification(this@UsageMonitorService)
-        }
         if (deltaSeconds > 0L) {
             pendingScreenOnSeconds += deltaSeconds
         }
@@ -281,6 +315,7 @@ class UsageMonitorService : LifecycleService() {
             flushBatchedLogs(now)
             currentForegroundPackage = resolvedPkg
             strictBlockedLastPkg = null
+            preWarningShownForPkg = null
         }
 
         val fgPkg = currentForegroundPackage
@@ -292,47 +327,70 @@ class UsageMonitorService : LifecycleService() {
                 isScreenInteractive = true,
                 currentPackageName = fgPkg,
                 currentAppName = resolvedLabel ?: "Idle / Home",
-                detectionSource = "UsageEvents (Stateful)",
+                detectionSource = if (LiveMonitorBridge.accessibilityConnected.value) "Instant Guard" else "UsageEvents (Stateful)",
                 lastUpdatedMillis = now
             )
         }
 
-        if (fgPkg == null || fgPkg == packageName) {
-            _activeDistractionApp.value = null
-            LiveMonitorBridge.update {
-                it.copy(activeDistractionPackage = null, activeSessionElapsedSeconds = 0L)
+        // Strict exclusion: home screen, system UI, settings, dialer, FocusGuard itself
+        if (fgPkg == null ||
+            fgPkg in ignoredSystemPackages ||
+            ExtremeSafetyPolicy.isAlwaysWhitelisted(fgPkg, packageName, settings.whitelistedStudyApps)
+        ) {
+            clearActiveDistractionAndAutoDismiss(container, now, settings.cooldownMinutes)
+            // Eye-rest tick still counts during active Pomodoro Study sessions
+            val inStudy = container.pomodoroTimerManager.state.value.isFocusRunning
+            if (deltaSeconds > 0L && settings.eyeCareEnabled && (!settings.eyeRestTrackedAppsOnly || inStudy)) {
+                if (sessionTracker.onScreenTick(deltaSeconds, true)) {
+                    NotificationHelper.showEyeCareNotification(this@UsageMonitorService)
+                }
             }
-            flushIfDue(now)
-            return
-        }
-
-        if (ExtremeSafetyPolicy.isAlwaysWhitelisted(fgPkg, packageName, settings.whitelistedStudyApps)) {
-            _activeDistractionApp.value = null
-            strictBlockedLastPkg = null
             flushIfDue(now)
             return
         }
 
         val appLimit = container.appLimitRepository.getAppLimit(fgPkg)
         if (appLimit == null || !appLimit.isDistractionApp) {
-            _activeDistractionApp.value = null
-            strictBlockedLastPkg = null
-            sessionTracker.pruneExpired(now, settings.cooldownMinutes)
-            LiveMonitorBridge.update {
-                it.copy(activeDistractionPackage = null, activeSessionElapsedSeconds = 0L)
+            clearActiveDistractionAndAutoDismiss(container, now, settings.cooldownMinutes)
+            val inStudy = container.pomodoroTimerManager.state.value.isFocusRunning
+            if (deltaSeconds > 0L && settings.eyeCareEnabled && (!settings.eyeRestTrackedAppsOnly || inStudy)) {
+                if (sessionTracker.onScreenTick(deltaSeconds, true)) {
+                    NotificationHelper.showEyeCareNotification(this@UsageMonitorService)
+                }
             }
             flushIfDue(now)
             return
         }
 
+        // At this point fgPkg IS strictly a user-selected distraction / doomscrolling app!
         _activeDistractionApp.value = fgPkg
+
+        // Eye-rest tick inside active distraction app
+        if (deltaSeconds > 0L && settings.eyeCareEnabled && sessionTracker.onScreenTick(deltaSeconds, true)) {
+            NotificationHelper.showEyeCareNotification(this@UsageMonitorService)
+            if (settings.autoPauseMediaEnabled) {
+                container.headphoneMonitor.pauseMediaSafely()
+            }
+            val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
+            container.overlayManager.showEyeRestShield(
+                appName = appLimit.appName,
+                pinnedNoteTitle = pinnedNote?.title ?: "Today's Study Focus",
+                backdropStyle = settings.overlayBackdropStyle,
+                countdownSeconds = 20,
+                onDismissed = { container.headphoneMonitor.releaseMediaPause() }
+            )
+            return
+        }
 
         // Priority 1: Extreme Measures Mode (Zero Snooze + Immediate Force-Exit)
         if (extremeActive) {
             if (strictBlockedLastPkg != fgPkg) {
                 strictBlockedLastPkg = fgPkg
+                container.pomodoroTimerManager.recordUrgeDefeated()
                 if (settings.extremeAudioKillEnabled) {
                     container.headphoneMonitor.activateAudioKillSwitch(durationMillis = 15_000L)
+                } else if (settings.autoPauseMediaEnabled) {
+                    container.headphoneMonitor.pauseMediaSafely()
                 }
                 val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
                 val minsLeft = TimeUnit.MILLISECONDS.toMinutes(
@@ -343,11 +401,13 @@ class UsageMonitorService : LifecycleService() {
                 container.overlayManager.showStrictStudyBlock(
                     appName = appLimit.appName,
                     reason = "Extreme Mode hard-lock is active. Emergency/Study apps remain unlocked.",
+                    backdropStyle = settings.overlayBackdropStyle,
                     allowSnooze = false,
                     isExtreme = true,
                     remainingLabel = "${minsLeft}m remaining",
                     pinnedNoteTitle = pinnedNote?.title,
-                    pinnedNoteBody = pinnedNote?.content
+                    pinnedNoteBody = pinnedNote?.content,
+                    onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                 )
             }
             return
@@ -357,11 +417,17 @@ class UsageMonitorService : LifecycleService() {
         if (StudyUnlockEngine.isSocialLockedByBalance(settings.studyToUnlockEnabled, settings.earnedBreakSeconds - pendingEarnedSpentSeconds)) {
             if (strictBlockedLastPkg != fgPkg) {
                 strictBlockedLastPkg = fgPkg
+                container.pomodoroTimerManager.recordUrgeDefeated()
+                if (settings.autoPauseMediaEnabled) {
+                    container.headphoneMonitor.pauseMediaSafely()
+                }
                 container.overlayManager.showStrictStudyBlock(
                     appName = appLimit.appName,
                     reason = "Earned break balance is 0m. Complete a Pomodoro or study task to unlock social time!",
+                    backdropStyle = settings.overlayBackdropStyle,
                     allowSnooze = false,
-                    isExtreme = false
+                    isExtreme = false,
+                    onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                 )
             }
             return
@@ -372,19 +438,29 @@ class UsageMonitorService : LifecycleService() {
             settings.bedtimeHour,
             settings.bedtimeMinute
         )
-        if (settings.strictStudyLockActive || bedtimeActive) {
+        val pomoLockActive = container.pomodoroTimerManager.state.value.isStrictLockActive || settings.strictStudyLockActive
+        if (pomoLockActive || bedtimeActive) {
             if (strictBlockedLastPkg != fgPkg) {
                 strictBlockedLastPkg = fgPkg
-                val reason = if (settings.strictStudyLockActive) {
+                container.pomodoroTimerManager.recordUrgeDefeated()
+                if (settings.autoPauseMediaEnabled) {
+                    container.headphoneMonitor.pauseMediaSafely()
+                }
+                val reason = if (pomoLockActive) {
                     "A Pomodoro focus session is currently active. Stay locked in!"
                 } else {
                     "Bedtime wind-down is active to protect your melatonin & deep sleep."
                 }
+                val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
                 container.overlayManager.showStrictStudyBlock(
                     appName = appLimit.appName,
                     reason = reason,
+                    backdropStyle = settings.overlayBackdropStyle,
                     allowSnooze = false,
-                    isExtreme = false
+                    isExtreme = false,
+                    pinnedNoteTitle = pinnedNote?.title,
+                    pinnedNoteBody = pinnedNote?.content,
+                    onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                 )
             }
             return
@@ -418,16 +494,30 @@ class UsageMonitorService : LifecycleService() {
             intentionalLaunchEnabled = settings.intentionalLaunchEnabled
         )
 
+        val elapsedSec = sessionTracker.getElapsedSeconds(fgPkg)
+        val hardSec = appLimit.hardLimitMinutes.coerceAtLeast(1) * 60L
+        if (settings.softRedTintWarningEnabled &&
+            preWarningShownForPkg != fgPkg &&
+            hardSec > 15L &&
+            elapsedSec in (hardSec - 12L) until hardSec
+        ) {
+            preWarningShownForPkg = fgPkg
+            container.overlayManager.showSoftRedWarningTint(durationMillis = 10_000L)
+        }
+
         LiveMonitorBridge.update {
             it.copy(
                 activeDistractionPackage = fgPkg,
-                activeSessionElapsedSeconds = sessionTracker.getElapsedSeconds(fgPkg)
+                activeSessionElapsedSeconds = elapsedSec
             )
         }
 
         when (action) {
             is MonitorAction.ShowIntentionalLaunch -> {
-                container.overlayManager.showIntentionalLaunchPrompt(appLimit.appName) { mins ->
+                container.overlayManager.showIntentionalLaunchPrompt(
+                    appName = appLimit.appName,
+                    backdropStyle = settings.overlayBackdropStyle
+                ) { mins ->
                     sessionTracker.setIntendedLimit(fgPkg, mins)
                 }
             }
@@ -445,6 +535,9 @@ class UsageMonitorService : LifecycleService() {
                 } else {
                     "Continuous session limit reached"
                 }
+                if (settings.autoPauseMediaEnabled) {
+                    container.headphoneMonitor.pauseMediaSafely()
+                }
                 NotificationHelper.showScrollWarningNotification(this, appLimit.appName, action.elapsedMinutes)
 
                 if (settings.normalModeAutoForceExit) {
@@ -453,7 +546,9 @@ class UsageMonitorService : LifecycleService() {
                         reasonLabel = reason,
                         nextTaskTitle = nextTask?.title ?: "No pending study tasks",
                         pinnedNoteTitle = pinnedNote?.title ?: "Today's Study Focus",
-                        countdownSeconds = 5
+                        backdropStyle = settings.overlayBackdropStyle,
+                        countdownSeconds = 5,
+                        onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                     )
                 } else {
                     container.overlayManager.showMindfulIntervention(
@@ -464,10 +559,13 @@ class UsageMonitorService : LifecycleService() {
                         pinnedNoteTitle = pinnedNote?.title ?: "Pin a Study Note in FocusGuard",
                         pinnedNoteBody = pinnedNote?.content
                             ?: "Use Notes → Pin as Study Focus to pull your goals here.",
+                        backdropStyle = settings.overlayBackdropStyle,
                         allowSnooze = true,
                         onSnooze = {
                             sessionTracker.snooze(fgPkg, durationMinutes = 5)
-                        }
+                            container.headphoneMonitor.releaseMediaPause()
+                        },
+                        onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                     )
                 }
             }
@@ -476,6 +574,27 @@ class UsageMonitorService : LifecycleService() {
         }
 
         flushIfDue(now)
+    }
+
+    private fun clearActiveDistractionAndAutoDismiss(
+        container: com.focusguard.app.core.di.AppContainer,
+        now: Long,
+        cooldownMinutes: Int
+    ) {
+        val wasInDistraction = _activeDistractionApp.value != null
+        _activeDistractionApp.value = null
+        strictBlockedLastPkg = null
+        preWarningShownForPkg = null
+        if (wasInDistraction || container.overlayManager.isDistractionOverlayShowing) {
+            container.overlayManager.dismissDistractionOverlay()
+            if (!container.pomodoroTimerManager.state.value.isFocusRunning) {
+                container.headphoneMonitor.releaseMediaPause()
+            }
+        }
+        sessionTracker.pruneExpired(now, cooldownMinutes)
+        LiveMonitorBridge.update {
+            it.copy(activeDistractionPackage = null, activeSessionElapsedSeconds = 0L)
+        }
     }
 
     private fun startEarHealthLoop() {
@@ -492,7 +611,7 @@ class UsageMonitorService : LifecycleService() {
                 )
                 val audio = container.headphoneMonitor.refreshState(enforceVolumeRules = settings.autoSafeVolumeEnabled)
 
-                if (!settings.earGuardEnabled) continue
+                if (!settings.earGuardEnabled || audio.isCallActive) continue
 
                 val result = earSafetyEngine.onAudioTick(
                     nowMillis = System.currentTimeMillis(),

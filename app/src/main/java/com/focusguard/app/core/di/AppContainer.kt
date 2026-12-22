@@ -6,6 +6,8 @@ import com.focusguard.app.core.prefs.UserPreferencesRepository
 import com.focusguard.app.data.local.FocusGuardDatabase
 import com.focusguard.app.data.repository.AppLimitRepository
 import com.focusguard.app.data.repository.EarHealthRepository
+import com.focusguard.app.data.repository.FocusSessionRepository
+import com.focusguard.app.data.repository.PomodoroPresetRepository
 import com.focusguard.app.data.repository.StudyNoteRepository
 import com.focusguard.app.data.repository.StudyTaskRepository
 import com.focusguard.app.data.repository.UsageHistoryRepository
@@ -35,6 +37,12 @@ class AppContainer(private val appContext: Context) {
     val earHealthRepository: EarHealthRepository by lazy {
         EarHealthRepository(database.earHealthDao())
     }
+    val pomodoroPresetRepository: PomodoroPresetRepository by lazy {
+        PomodoroPresetRepository(database.pomodoroPresetDao())
+    }
+    val focusSessionRepository: FocusSessionRepository by lazy {
+        FocusSessionRepository(database.focusSessionDao())
+    }
     val usageHistoryRepository: UsageHistoryRepository by lazy {
         UsageHistoryRepository(appContext.applicationContext, appLimitRepository)
     }
@@ -48,7 +56,11 @@ class AppContainer(private val appContext: Context) {
         PomodoroTimerManager(
             context = appContext.applicationContext,
             preferencesRepository = preferencesRepository,
-            usageLogRepository = usageLogRepository
+            usageLogRepository = usageLogRepository,
+            studyTaskRepository = studyTaskRepository,
+            focusSessionRepository = focusSessionRepository,
+            headphoneMonitor = headphoneMonitor,
+            overlayManager = overlayManager
         )
     }
     val overlayManager: OverlayManager by lazy {

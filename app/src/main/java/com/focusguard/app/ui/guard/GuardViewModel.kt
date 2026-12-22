@@ -224,6 +224,22 @@ class GuardViewModel(
         viewModelScope.launch { container.preferencesRepository.setNormalModeAutoForceExit(enabled) }
     }
 
+    fun setOverlayBackdropStyle(style: com.focusguard.app.core.prefs.OverlayBackdropStyle) {
+        viewModelScope.launch { container.preferencesRepository.setOverlayBackdropStyle(style) }
+    }
+
+    fun setSoftRedTintWarningEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setSoftRedTintWarningEnabled(enabled) }
+    }
+
+    fun setEyeRestTrackedAppsOnly(trackedOnly: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setEyeRestTrackedAppsOnly(trackedOnly) }
+    }
+
+    fun setAutoPauseMediaEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setAutoPauseMediaEnabled(enabled) }
+    }
+
     fun activateExtremeMode(
         context: Context,
         durationMinutes: Int,

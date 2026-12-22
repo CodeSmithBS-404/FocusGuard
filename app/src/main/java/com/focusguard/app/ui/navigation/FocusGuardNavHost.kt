@@ -4,6 +4,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -69,6 +71,7 @@ fun FocusGuardNavHost(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.safeDrawing,
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar(
@@ -104,7 +107,9 @@ fun FocusGuardNavHost(
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier
+                .padding(innerPadding)
+                .then(Modifier.clipToBounds()),
             enterTransition = { fadeIn(tween(180)) },
             exitTransition = { fadeOut(tween(140)) }
         ) {

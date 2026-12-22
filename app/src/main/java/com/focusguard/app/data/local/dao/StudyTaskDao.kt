@@ -33,6 +33,9 @@ interface StudyTaskDao {
     @Query("UPDATE study_tasks SET isCompleted = :completed WHERE id = :id")
     suspend fun setTaskCompleted(id: Long, completed: Boolean)
 
+    @Query("UPDATE study_tasks SET completedPomodoros = completedPomodoros + 1 WHERE id = :id")
+    suspend fun incrementCompletedPomodoros(id: Long)
+
     @Delete
     suspend fun deleteTask(task: StudyTaskEntity)
 }

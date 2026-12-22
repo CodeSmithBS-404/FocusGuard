@@ -45,16 +45,22 @@ class MainActivity : ComponentActivity() {
 
             val loadedSettings = settings
             val darkTheme = loadedSettings?.darkThemeEnabled ?: true
+            val accent = loadedSettings?.themeAccent ?: com.focusguard.app.core.prefs.ThemeAccent.CRIMSON_RED
 
-            LaunchedEffect(darkTheme) {
-                val bar = (if (darkTheme) Color(0xFF0B0F14) else Color(0xFFF4F7F6)).toArgb()
+            LaunchedEffect(darkTheme, accent) {
+                val bar = when {
+                    !darkTheme -> Color(0xFFFBF7F7)
+                    accent == com.focusguard.app.core.prefs.ThemeAccent.EMERALD_MINT -> Color(0xFF0B0F14)
+                    accent == com.focusguard.app.core.prefs.ThemeAccent.SAPPHIRE_BLUE -> Color(0xFF0A0D12)
+                    else -> Color(0xFF0D090A)
+                }.toArgb()
                 enableEdgeToEdge(
                     statusBarStyle = if (darkTheme) SystemBarStyle.dark(bar) else SystemBarStyle.light(bar, bar),
                     navigationBarStyle = if (darkTheme) SystemBarStyle.dark(bar) else SystemBarStyle.light(bar, bar)
                 )
             }
 
-            FocusGuardTheme(darkTheme = darkTheme) {
+            FocusGuardTheme(darkTheme = darkTheme, accent = accent) {
                 if (loadedSettings == null) {
                     Box(
                         modifier = Modifier

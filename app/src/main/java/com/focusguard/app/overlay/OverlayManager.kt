@@ -16,36 +16,61 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.focusguard.app.MainActivity
 import com.focusguard.app.core.notifications.NotificationHelper
 import com.focusguard.app.core.permissions.PermissionHelper
+import com.focusguard.app.core.prefs.OverlayBackdropStyle
 
 /**
- * Lightweight native-View WindowManager overlay engine.
- * - Avoids ComposeView-in-Service ViewTreeLifecycleOwner crashes completely.
- * - Always executes WindowManager add/remove calls on the Main thread.
- * - Uses SYSTEM_ALERT_WINDOW to reliably float above Instagram/YouTube and force-exit to FocusGuard.
+ * Native-View WindowManager overlay engine enforcing the strict Color System Split:
+ * - Main App UI stays Crimson / Ruby Red
+ * - ALL Alert Pop-Up Windows / Cards / Pills are strictly calming EMERALD / FOREST GREEN
+ * - Full-screen blocking backdrop behind the green pop-up supports:
+ *   Red Stop Wash (default) / Calming Green Wash / Dark Blur.
+ *
+ * Also avoids ComposeView-in-Service lifecycle crashes, executes strictly on Main thread,
+ * and tracks distraction-scoped overlays so exiting the distraction app auto-dismisses them immediately.
  */
 class OverlayManager(private val context: Context) {
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentView: View? = null
+    private var currentTintView: View? = null
     private var activeTimer: CountDownTimer? = null
     private var autoDismissRunnable: Runnable? = null
+    private var tintDismissRunnable: Runnable? = null
+    private var onOverlayDismissed: (() -> Unit)? = null
+
+    @Volatile
+    var isDistractionOverlayShowing: Boolean = false
+        private set
 
     private fun canDraw(): Boolean = Settings.canDrawOverlays(context)
 
     fun dismiss() {
-        mainHandler.post { dismissInternal() }
+        mainHandler.post {
+            dismissInternal()
+            dismissTintInternal()
+        }
     }
 
     /**
-     * Kicks the user out of the current distraction app directly into FocusGuard.
-     * Falls back to launching the Android Home screen if activity launch fails.
+     * Auto-dismisses any overlay tied to a distraction app the instant the user leaves it
+     * so a shield or red wash can never get stuck on the home screen or inside FocusGuard.
      */
+    fun dismissDistractionOverlay() {
+        mainHandler.post {
+            if (isDistractionOverlayShowing || currentTintView != null) {
+                dismissInternal()
+                dismissTintInternal()
+            }
+        }
+    }
+
     fun forceExitToFocusGuard(destination: String = "study") {
         mainHandler.post {
             val focusIntent = Intent(context, MainActivity::class.java).apply {
@@ -75,20 +100,57 @@ class OverlayManager(private val context: Context) {
         }
     }
 
+    /**
+     * Subtle non-blocking 10-second red border/tint warning (FLAG_NOT_TOUCHABLE | FLAG_NOT_FOCUSABLE)
+     * that visually warns the user right before the full shield drops.
+     */
+    fun showSoftRedWarningTint(durationMillis: Long = 10_000L) {
+        if (!canDraw()) return
+        mainHandler.post {
+            dismissTintInternal()
+            val frame = FrameLayout(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(Color.parseColor(OverlayThemeTokens.SOFT_RED_TINT_FILL_HEX))
+                    setStroke(dp(8), Color.parseColor(OverlayThemeTokens.SOFT_RED_TINT_BORDER_HEX))
+                }
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+            runCatching {
+                windowManager.addView(frame, params)
+                currentTintView = frame
+            }
+            val runnable = Runnable { dismissTintInternal() }
+            tintDismissRunnable = runnable
+            mainHandler.postDelayed(runnable, durationMillis.coerceIn(2_000L, 30_000L))
+        }
+    }
+
+    /**
+     * STRICTLY GREEN floating top pill for soft nudges.
+     */
     fun showSoftNudge(appName: String, elapsedMinutes: Int) {
         if (!canDraw()) return
         mainHandler.post {
             dismissInternal()
+            isDistractionOverlayShowing = true
             val container = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(18), dp(12), dp(18), dp(12))
-                background = roundedBg(
-                    Color.parseColor("#EE1C262B"),
-                    dp(28).toFloat(),
-                    Color.parseColor("#E8B86D"),
-                    dp(1)
-                )
+                setPadding(dp(18), dp(14), dp(18), dp(14))
+                background = greenCardBg(dp(26).toFloat(), dp(2))
                 elevation = dp(12).toFloat()
             }
 
@@ -98,24 +160,62 @@ class OverlayManager(private val context: Context) {
             }
             textCol.addView(TextView(context).apply {
                 text = "$appName · ${elapsedMinutes}m scrolling"
-                setTextColor(Color.parseColor("#E8B86D"))
+                setTextColor(Color.parseColor(OverlayThemeTokens.BREATHING_RING_HEX))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
             })
             textCol.addView(TextView(context).apply {
                 text = "Time for a quick eye break? Tap to dismiss."
-                setTextColor(Color.parseColor("#E8EEF1"))
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_PRIMARY_HEX))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             })
             container.addView(textCol)
             container.setOnClickListener { dismiss() }
 
-            val params = topBannerParams(focusable = false, yOffsetDp = 48)
-            addViewSafely(container, params)
+            addViewSafely(container, topBannerParams(focusable = false, yOffsetDp = 48))
             scheduleAutoDismiss(8_000L)
         }
     }
 
+    /**
+     * Green completion banner when a Pomodoro Focus or Break phase finishes.
+     */
+    fun showPomodoroCompleteBanner(title: String, message: String) {
+        if (!canDraw()) return
+        mainHandler.post {
+            dismissInternal()
+            isDistractionOverlayShowing = false
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(16), dp(20), dp(16))
+                background = greenCardBg(dp(24).toFloat(), dp(2))
+                elevation = dp(14).toFloat()
+            }
+            card.addView(badgeText("POMODORO COMPLETE"))
+            card.addView(spacer(dp(6)))
+            card.addView(TextView(context).apply {
+                text = title
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_PRIMARY_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            card.addView(spacer(dp(3)))
+            card.addView(TextView(context).apply {
+                text = message
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_MUTED_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            })
+            card.setOnClickListener { dismissInternal() }
+            addViewSafely(card, topBannerParams(focusable = false, yOffsetDp = 52))
+            scheduleAutoDismiss(7_000L)
+        }
+    }
+
+    /**
+     * Normal Mode / Mindful Doomscroll Intervention:
+     * Full-screen configurable backdrop wash (default Red Stop Wash) with a strictly GREEN
+     * centered alert pop-up card, breathing countdown ring, pinned note, next task, and Force Exit CTA.
+     */
     fun showMindfulIntervention(
         appName: String,
         elapsedMinutes: Int,
@@ -123,72 +223,52 @@ class OverlayManager(private val context: Context) {
         nextTaskTitle: String,
         pinnedNoteTitle: String,
         pinnedNoteBody: String,
+        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.RED_STOP_WASH,
         allowSnooze: Boolean = true,
-        onSnooze: () -> Unit = {}
+        isDistractionScoped: Boolean = true,
+        onSnooze: () -> Unit = {},
+        onDismissed: () -> Unit = {}
     ) {
         if (!canDraw()) return
         mainHandler.post {
             dismissInternal()
+            dismissTintInternal()
+            isDistractionOverlayShowing = isDistractionScoped
+            onOverlayDismissed = onDismissed
 
-            val root = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(24), dp(42), dp(24), dp(32))
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(
-                        Color.parseColor("#FA0E2620"),
-                        Color.parseColor("#FC0B0F14"),
-                        Color.parseColor("#FC090D12")
-                    )
-                )
-            }
+            val root = createBackdropRoot(backdropStyle)
+            val card = createGreenModalCard()
 
-            root.addView(TextView(context).apply {
-                text = if (allowSnooze) "MINDFUL PAUSE" else "EXTREME FOCUS SHIELD"
-                setTextColor(Color.parseColor(if (allowSnooze) "#34D399" else "#FB7185"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.16f
-                gravity = Gravity.CENTER
-            })
-            root.addView(spacer(dp(10)))
+            card.addView(badgeText(if (allowSnooze) "MINDFUL PAUSE" else "FOCUS SHIELD"))
+            card.addView(spacer(dp(12)))
 
             if (allowSnooze) {
-                val breathCircle = View(context).apply {
-                    background = roundedBg(Color.parseColor("#2A34D399"), dp(48).toFloat(), Color.parseColor("#6634D399"), dp(2))
-                    layoutParams = LinearLayout.LayoutParams(dp(72), dp(72)).apply {
-                        gravity = Gravity.CENTER_HORIZONTAL
-                    }
-                }
-                root.addView(breathCircle)
-                breathCircle.animate().scaleX(1.26f).scaleY(1.26f).alpha(0.75f).setDuration(4200L).withEndAction {
-                    breathCircle.animate().scaleX(0.9f).scaleY(0.9f).alpha(1f).setDuration(4200L).start()
-                }.start()
-                root.addView(spacer(dp(14)))
+                val breathCircle = createBreathingCircle()
+                card.addView(breathCircle)
+                startBreathingAnimation(breathCircle)
+                card.addView(spacer(dp(14)))
             }
 
-            root.addView(TextView(context).apply {
+            card.addView(TextView(context).apply {
                 text = "$elapsedMinutes min on $appName"
-                setTextColor(Color.parseColor("#F1F5F9"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_PRIMARY_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
             })
-            root.addView(TextView(context).apply {
+            card.addView(spacer(dp(4)))
+            card.addView(TextView(context).apply {
                 text = reasonLabel
-                setTextColor(Color.parseColor("#94A3B8"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_MUTED_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 gravity = Gravity.CENTER
             })
 
-            root.addView(spacer(dp(20)))
-
-            root.addView(infoCard("NEXT STUDY REMINDER", "#FBBF24", nextTaskTitle, ""))
-            root.addView(spacer(dp(10)))
-            root.addView(infoCard("PINNED STUDY NOTE", "#34D399", pinnedNoteTitle, pinnedNoteBody))
-
-            root.addView(spacer(dp(20)))
+            card.addView(spacer(dp(16)))
+            card.addView(greenInfoCard("NEXT STUDY REMINDER", nextTaskTitle, ""))
+            card.addView(spacer(dp(8)))
+            card.addView(greenInfoCard("PINNED STUDY NOTE", pinnedNoteTitle, pinnedNoteBody))
+            card.addView(spacer(dp(16)))
 
             val breathLabel = TextView(context).apply {
                 text = if (allowSnooze) {
@@ -196,58 +276,29 @@ class OverlayManager(private val context: Context) {
                 } else {
                     "Zero-bypass lock active. Return to your study focus."
                 }
-                setTextColor(Color.parseColor("#38BDF8"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTextColor(Color.parseColor(OverlayThemeTokens.BREATHING_RING_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
             }
-            root.addView(breathLabel)
-            root.addView(spacer(dp(18)))
+            card.addView(breathLabel)
+            card.addView(spacer(dp(16)))
 
-            val primaryBtn = Button(context).apply {
-                text = "Force Exit & Study"
-                isAllCaps = false
-                setTextColor(Color.parseColor("#042619"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                typeface = Typeface.DEFAULT_BOLD
-                background = roundedBg(Color.parseColor("#34D399"), dp(18).toFloat())
-                setPadding(dp(20), dp(14), dp(20), dp(14))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-                setOnClickListener {
-                    dismissInternal()
-                    forceExitToFocusGuard("study")
-                }
-            }
-            root.addView(primaryBtn)
+            card.addView(primaryGreenButton("Close & Study Now") {
+                dismissInternal()
+                forceExitToFocusGuard("study")
+            })
 
             if (allowSnooze) {
-                root.addView(spacer(dp(10)))
-                val snoozeBtn = Button(context).apply {
-                    text = "Snooze 5 mins (10s)"
-                    isAllCaps = false
-                    isEnabled = false
+                card.addView(spacer(dp(10)))
+                val snoozeBtn = secondaryGreenButton("Snooze 5 mins (10s)", enabled = false).apply {
                     alpha = 0.55f
-                    setTextColor(Color.parseColor("#E8EEF1"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    background = roundedBg(
-                        Color.parseColor("#1F2A31"),
-                        dp(14).toFloat(),
-                        Color.parseColor("#34434D"),
-                        dp(1)
-                    )
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    )
                     setOnClickListener {
                         onSnooze()
                         dismissInternal()
                     }
                 }
-                root.addView(snoozeBtn)
+                card.addView(snoozeBtn)
 
                 activeTimer = object : CountDownTimer(10_000L, 1_000L) {
                     override fun onTick(millisUntilFinished: Long) {
@@ -255,7 +306,7 @@ class OverlayManager(private val context: Context) {
                         val cue = if (secs > 5) {
                             "Inhale slowly through your nose…"
                         } else {
-                            "Exhale gently and relax your eyes…"
+                            "Exhale gently & look 20 ft away…"
                         }
                         breathLabel.text = "$cue (${secs}s)"
                         snoozeBtn.text = "Snooze 5 mins (${secs}s)"
@@ -270,92 +321,162 @@ class OverlayManager(private val context: Context) {
                 }.start()
             }
 
+            root.addView(card)
             addViewSafely(root, fullScreenParams())
         }
     }
 
     /**
-     * Strict Normal Mode: displays a 5-second countdown directly above the distraction app,
-     * then automatically force-exits into FocusGuard when the countdown hits 0.
+     * 20-20-20 Eye Rest / Breathing Shield centered as a strictly GREEN card over the
+     * configurable full-screen wash (default Red Stop Wash) when triggered in a distraction app.
+     */
+    fun showEyeRestShield(
+        appName: String,
+        pinnedNoteTitle: String,
+        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.RED_STOP_WASH,
+        countdownSeconds: Int = 20,
+        onDismissed: () -> Unit = {}
+    ) {
+        if (!canDraw()) return
+        mainHandler.post {
+            dismissInternal()
+            dismissTintInternal()
+            isDistractionOverlayShowing = true
+            onOverlayDismissed = onDismissed
+
+            val safeSecs = countdownSeconds.coerceIn(10, 30)
+            val root = createBackdropRoot(backdropStyle)
+            val card = createGreenModalCard()
+
+            card.addView(badgeText("20-20-20 EYE REST"))
+            card.addView(spacer(dp(12)))
+
+            val circle = createBreathingCircle()
+            card.addView(circle)
+            startBreathingAnimation(circle)
+            card.addView(spacer(dp(12)))
+
+            val countText = TextView(context).apply {
+                text = "${safeSecs}s"
+                setTextColor(Color.parseColor(OverlayThemeTokens.BREATHING_RING_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 42f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }
+            card.addView(countText)
+
+            card.addView(TextView(context).apply {
+                text = "Look 20 feet away & rest your eyes"
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_PRIMARY_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            })
+            card.addView(spacer(dp(4)))
+            card.addView(TextView(context).apply {
+                text = "Paused $appName gently to protect your vision."
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_MUTED_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                gravity = Gravity.CENTER
+            })
+            card.addView(spacer(dp(14)))
+            card.addView(greenInfoCard("PINNED STUDY NOTE", pinnedNoteTitle, ""))
+            card.addView(spacer(dp(16)))
+
+            card.addView(primaryGreenButton("Force Exit & Study") {
+                dismissInternal()
+                forceExitToFocusGuard("study")
+            })
+            card.addView(spacer(dp(8)))
+            val doneBtn = secondaryGreenButton("Rest Eyes (${safeSecs}s)", enabled = false).apply {
+                alpha = 0.65f
+                setOnClickListener { dismissInternal() }
+            }
+            card.addView(doneBtn)
+
+            root.addView(card)
+            addViewSafely(root, fullScreenParams())
+
+            activeTimer = object : CountDownTimer(safeSecs * 1_000L, 1_000L) {
+                override fun onTick(millisUntilFinished: Long) {
+                    val s = ((millisUntilFinished + 999) / 1000).toInt().coerceAtLeast(1)
+                    countText.text = "${s}s"
+                    doneBtn.text = "Rest Eyes (${s}s)"
+                }
+
+                override fun onFinish() {
+                    countText.text = "Done"
+                    doneBtn.isEnabled = true
+                    doneBtn.alpha = 1f
+                    doneBtn.text = "Done"
+                }
+            }.start()
+        }
+    }
+
+    /**
+     * Strict Normal Mode Auto Force-Exit: strictly GREEN alert card over full-screen backdrop wash.
      */
     fun showAutoForceExitCountdown(
         appName: String,
         reasonLabel: String,
         nextTaskTitle: String,
         pinnedNoteTitle: String,
-        countdownSeconds: Int = 5
+        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.RED_STOP_WASH,
+        countdownSeconds: Int = 5,
+        onDismissed: () -> Unit = {}
     ) {
         if (!canDraw()) return
         mainHandler.post {
             dismissInternal()
+            dismissTintInternal()
+            isDistractionOverlayShowing = true
+            onOverlayDismissed = onDismissed
+
             val safeSecs = countdownSeconds.coerceIn(3, 15)
+            val root = createBackdropRoot(backdropStyle)
+            val card = createGreenModalCard()
 
-            val root = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(26), dp(42), dp(26), dp(36))
-                setBackgroundColor(Color.parseColor("#FC0F1417"))
-            }
-
-            root.addView(TextView(context).apply {
-                text = "AUTO FORCE-EXIT"
-                setTextColor(Color.parseColor("#E5857B"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.14f
-                gravity = Gravity.CENTER
-            })
-            root.addView(spacer(dp(12)))
+            card.addView(badgeText("AUTO FORCE-EXIT"))
+            card.addView(spacer(dp(12)))
 
             val countdownText = TextView(context).apply {
-                text = "${safeSecs}"
-                setTextColor(Color.parseColor("#E8B86D"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 64f)
+                text = "$safeSecs"
+                setTextColor(Color.parseColor(OverlayThemeTokens.BREATHING_RING_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 58f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
             }
-            root.addView(countdownText)
+            card.addView(countdownText)
 
             val subtitleText = TextView(context).apply {
                 text = "Exiting $appName in ${safeSecs}s…"
-                setTextColor(Color.parseColor("#E8EEF1"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_PRIMARY_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
             }
-            root.addView(subtitleText)
-
-            root.addView(spacer(dp(6)))
-            root.addView(TextView(context).apply {
+            card.addView(subtitleText)
+            card.addView(spacer(dp(4)))
+            card.addView(TextView(context).apply {
                 text = reasonLabel
-                setTextColor(Color.parseColor("#9BAAB3"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_MUTED_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 gravity = Gravity.CENTER
             })
 
-            root.addView(spacer(dp(20)))
-            root.addView(infoCard("NEXT TASK", "#E8B86D", nextTaskTitle, ""))
-            root.addView(spacer(dp(10)))
-            root.addView(infoCard("PINNED NOTE", "#86C7A3", pinnedNoteTitle, ""))
-            root.addView(spacer(dp(22)))
+            card.addView(spacer(dp(16)))
+            card.addView(greenInfoCard("NEXT TASK", nextTaskTitle, ""))
+            card.addView(spacer(dp(8)))
+            card.addView(greenInfoCard("PINNED NOTE", pinnedNoteTitle, ""))
+            card.addView(spacer(dp(18)))
 
-            root.addView(Button(context).apply {
-                text = "Force Exit Now"
-                isAllCaps = false
-                setTextColor(Color.parseColor("#0B291C"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                typeface = Typeface.DEFAULT_BOLD
-                background = roundedBg(Color.parseColor("#86C7A3"), dp(16).toFloat())
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-                setOnClickListener {
-                    dismissInternal()
-                    forceExitToFocusGuard("study")
-                }
+            card.addView(primaryGreenButton("Close & Study Now") {
+                dismissInternal()
+                forceExitToFocusGuard("study")
             })
 
+            root.addView(card)
             addViewSafely(root, fullScreenParams())
 
             activeTimer = object : CountDownTimer(safeSecs * 1_000L, 1_000L) {
@@ -375,41 +496,34 @@ class OverlayManager(private val context: Context) {
         }
     }
 
+    /**
+     * Strictly GREEN Task Due pop-up card.
+     */
     fun showTaskDueOverlay(taskTitle: String, subject: String) {
         if (!canDraw()) return
         mainHandler.post {
             dismissInternal()
+            isDistractionOverlayShowing = true
 
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(16), dp(20), dp(16))
-                background = roundedBg(
-                    Color.parseColor("#F7171F24"),
-                    dp(22).toFloat(),
-                    Color.parseColor("#E5857B"),
-                    dp(2)
-                )
+                setPadding(dp(20), dp(18), dp(20), dp(18))
+                background = greenCardBg(dp(24).toFloat(), dp(2))
                 elevation = dp(14).toFloat()
             }
 
-            card.addView(TextView(context).apply {
-                text = "TASK DUE NOW"
-                setTextColor(Color.parseColor("#E5857B"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.12f
-            })
-            card.addView(spacer(dp(4)))
+            card.addView(badgeText("TASK DUE NOW"))
+            card.addView(spacer(dp(6)))
             card.addView(TextView(context).apply {
                 text = taskTitle
-                setTextColor(Color.parseColor("#E8EEF1"))
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_PRIMARY_HEX))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 typeface = Typeface.DEFAULT_BOLD
             })
             if (subject.isNotBlank()) {
                 card.addView(TextView(context).apply {
                     text = subject
-                    setTextColor(Color.parseColor("#9BAAB3"))
+                    setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_MUTED_HEX))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 })
             }
@@ -417,27 +531,17 @@ class OverlayManager(private val context: Context) {
             card.addView(spacer(dp(12)))
 
             val btnRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            btnRow.addView(Button(context).apply {
-                text = "Later"
-                isAllCaps = false
-                setTextColor(Color.parseColor("#9BAAB3"))
-                background = roundedBg(Color.parseColor("#1F2A31"), dp(12).toFloat())
+            btnRow.addView(secondaryGreenButton("Later").apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f).apply {
                     rightMargin = dp(8)
                 }
                 setOnClickListener { dismissInternal() }
             })
-            btnRow.addView(Button(context).apply {
-                text = "Force Exit & Study"
-                isAllCaps = false
-                setTextColor(Color.parseColor("#0B291C"))
-                typeface = Typeface.DEFAULT_BOLD
-                background = roundedBg(Color.parseColor("#86C7A3"), dp(12).toFloat())
+            btnRow.addView(primaryGreenButton("Close & Study Now") {
+                dismissInternal()
+                forceExitToFocusGuard("study")
+            }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f)
-                setOnClickListener {
-                    dismissInternal()
-                    forceExitToFocusGuard("study")
-                }
             })
             card.addView(btnRow)
 
@@ -445,103 +549,83 @@ class OverlayManager(private val context: Context) {
         }
     }
 
+    /**
+     * Strict Study / Extreme Shield: strictly GREEN alert pop-up card over configurable full-screen wash.
+     */
     fun showStrictStudyBlock(
         appName: String,
         reason: String,
+        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.RED_STOP_WASH,
         allowSnooze: Boolean = false,
         isExtreme: Boolean = false,
         remainingLabel: String? = null,
         pinnedNoteTitle: String? = null,
-        pinnedNoteBody: String? = null
+        pinnedNoteBody: String? = null,
+        onDismissed: () -> Unit = {}
     ) {
         if (!canDraw()) return
         mainHandler.post {
             dismissInternal()
+            dismissTintInternal()
+            isDistractionOverlayShowing = true
+            onOverlayDismissed = onDismissed
 
-            val root = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(26), dp(42), dp(26), dp(42))
-                setBackgroundColor(Color.parseColor("#FC0F1417"))
-            }
+            val root = createBackdropRoot(backdropStyle)
+            val card = createGreenModalCard()
 
-            root.addView(TextView(context).apply {
-                text = if (isExtreme) "EXTREME FOCUS SHIELD" else "STRICT GUARD ACTIVE"
-                setTextColor(Color.parseColor(if (isExtreme) "#E5857B" else "#86C7A3"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.14f
-                gravity = Gravity.CENTER
-            })
-            root.addView(spacer(dp(12)))
-            root.addView(TextView(context).apply {
+            card.addView(badgeText(if (isExtreme) "EXTREME FOCUS SHIELD" else "STRICT GUARD ACTIVE"))
+            card.addView(spacer(dp(12)))
+            card.addView(TextView(context).apply {
                 text = "$appName is locked"
-                setTextColor(Color.parseColor("#E8EEF1"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_PRIMARY_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
             })
             if (!remainingLabel.isNullOrBlank()) {
-                root.addView(spacer(dp(6)))
-                root.addView(TextView(context).apply {
+                card.addView(spacer(dp(6)))
+                card.addView(TextView(context).apply {
                     text = remainingLabel
-                    setTextColor(Color.parseColor("#E8B86D"))
+                    setTextColor(Color.parseColor(OverlayThemeTokens.BREATHING_RING_HEX))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                     typeface = Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER
                 })
             }
-            root.addView(spacer(dp(8)))
-            root.addView(TextView(context).apply {
+            card.addView(spacer(dp(8)))
+            card.addView(TextView(context).apply {
                 text = reason
-                setTextColor(Color.parseColor("#9BAAB3"))
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_MUTED_HEX))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 gravity = Gravity.CENTER
             })
 
             if (!pinnedNoteTitle.isNullOrBlank()) {
-                root.addView(spacer(dp(18)))
-                root.addView(infoCard("PINNED STUDY NOTE", "#86C7A3", pinnedNoteTitle, pinnedNoteBody.orEmpty()))
+                card.addView(spacer(dp(14)))
+                card.addView(greenInfoCard("PINNED STUDY NOTE", pinnedNoteTitle, pinnedNoteBody.orEmpty()))
             }
 
-            root.addView(spacer(dp(24)))
-
-            root.addView(Button(context).apply {
-                text = "Force Exit to FocusGuard"
-                isAllCaps = false
-                setTextColor(Color.parseColor("#0B291C"))
-                typeface = Typeface.DEFAULT_BOLD
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                background = roundedBg(Color.parseColor("#86C7A3"), dp(16).toFloat())
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-                setOnClickListener {
-                    dismissInternal()
-                    forceExitToFocusGuard("study")
-                }
+            card.addView(spacer(dp(20)))
+            card.addView(primaryGreenButton("Close & Study Now") {
+                dismissInternal()
+                forceExitToFocusGuard("study")
             })
 
             if (allowSnooze && !isExtreme) {
-                root.addView(spacer(dp(10)))
-                root.addView(Button(context).apply {
-                    text = "Dismiss"
-                    isAllCaps = false
-                    setTextColor(Color.parseColor("#9BAAB3"))
-                    background = roundedBg(Color.parseColor("#1F2A31"), dp(14).toFloat())
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    )
+                card.addView(spacer(dp(10)))
+                card.addView(secondaryGreenButton("Done").apply {
                     setOnClickListener { dismissInternal() }
                 })
             }
 
+            root.addView(card)
             addViewSafely(root, fullScreenParams())
         }
     }
 
+    /**
+     * Strictly GREEN Headphone Safety / WHO 60/60 Ear Alert card (never red).
+     */
     fun showEarSafetyOverlay(
         title: String,
         message: String,
@@ -551,45 +635,35 @@ class OverlayManager(private val context: Context) {
         if (!canDraw()) return
         mainHandler.post {
             dismissInternal()
+            isDistractionOverlayShowing = false
 
-            val accentHex = if (isDanger) "#E5857B" else "#E8B86D"
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(20), dp(18), dp(20), dp(18))
-                background = roundedBg(Color.parseColor("#F7171F24"), dp(22).toFloat(), Color.parseColor(accentHex), dp(2))
-                elevation = dp(12).toFloat()
+                background = greenCardBg(dp(24).toFloat(), dp(2))
+                elevation = dp(14).toFloat()
             }
 
-            card.addView(TextView(context).apply {
-                text = if (isDanger) "HEARING RISK WARNING" else "WHO 60/60 EAR REST"
-                setTextColor(Color.parseColor(accentHex))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.12f
-            })
+            card.addView(badgeText(if (isDanger) "HEARING SAFETY CHECK" else "WHO 60/60 EAR REST"))
             card.addView(spacer(dp(6)))
             card.addView(TextView(context).apply {
                 text = title
-                setTextColor(Color.parseColor("#E8EEF1"))
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_PRIMARY_HEX))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 typeface = Typeface.DEFAULT_BOLD
             })
             card.addView(spacer(dp(4)))
             card.addView(TextView(context).apply {
                 text = message
-                setTextColor(Color.parseColor("#9BAAB3"))
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_MUTED_HEX))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             })
             card.addView(spacer(dp(14)))
 
             val btnRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             if (showBluetoothDisconnect) {
-                btnRow.addView(Button(context).apply {
-                    text = "Bluetooth Settings"
-                    isAllCaps = false
-                    setTextColor(Color.parseColor("#E8EEF1"))
-                    background = roundedBg(Color.parseColor("#1F2A31"), dp(12).toFloat())
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f).apply {
+                btnRow.addView(secondaryGreenButton("Bluetooth").apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f).apply {
                         rightMargin = dp(8)
                     }
                     setOnClickListener {
@@ -598,14 +672,8 @@ class OverlayManager(private val context: Context) {
                     }
                 })
             }
-            btnRow.addView(Button(context).apply {
-                text = "Got it"
-                isAllCaps = false
-                setTextColor(Color.parseColor("#0B291C"))
-                typeface = Typeface.DEFAULT_BOLD
-                background = roundedBg(Color.parseColor("#86C7A3"), dp(12).toFloat())
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f)
-                setOnClickListener { dismissInternal() }
+            btnRow.addView(primaryGreenButton("Done") { dismissInternal() }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             card.addView(btnRow)
 
@@ -613,82 +681,193 @@ class OverlayManager(private val context: Context) {
         }
     }
 
+    /**
+     * Strictly GREEN Intentional Launch Check-In prompt.
+     */
     fun showIntentionalLaunchPrompt(
         appName: String,
+        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.RED_STOP_WASH,
         onDurationPicked: (Int) -> Unit
     ) {
         if (!canDraw()) return
         mainHandler.post {
             dismissInternal()
+            isDistractionOverlayShowing = true
 
-            val root = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(24), dp(36), dp(24), dp(36))
-                setBackgroundColor(Color.parseColor("#EB0F1417"))
-            }
+            val root = createBackdropRoot(backdropStyle)
+            val card = createGreenModalCard()
 
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(22), dp(22), dp(22), dp(22))
-                background = roundedBg(Color.parseColor("#171F24"), dp(24).toFloat(), Color.parseColor("#34434D"), dp(1))
-            }
-
-            card.addView(TextView(context).apply {
-                text = "INTENTIONAL CHECK-IN"
-                setTextColor(Color.parseColor("#7FB6C4"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.12f
-            })
-            card.addView(spacer(dp(6)))
+            card.addView(badgeText("INTENTIONAL CHECK-IN"))
+            card.addView(spacer(dp(8)))
             card.addView(TextView(context).apply {
                 text = "How long do you need on $appName?"
-                setTextColor(Color.parseColor("#E8EEF1"))
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_PRIMARY_HEX))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
                 typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
             })
             card.addView(spacer(dp(16)))
 
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             listOf(5, 10, 15).forEachIndexed { idx, mins ->
-                row.addView(Button(context).apply {
-                    text = "${mins}m"
-                    isAllCaps = false
-                    setTextColor(Color.parseColor("#0B291C"))
-                    typeface = Typeface.DEFAULT_BOLD
-                    background = roundedBg(Color.parseColor("#86C7A3"), dp(14).toFloat())
+                row.addView(primaryGreenButton("${mins}m") {
+                    onDurationPicked(mins)
+                    dismissInternal()
+                }.apply {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                         if (idx < 2) rightMargin = dp(8)
-                    }
-                    setOnClickListener {
-                        onDurationPicked(mins)
-                        dismissInternal()
                     }
                 })
             }
             card.addView(row)
             card.addView(spacer(dp(10)))
 
-            card.addView(Button(context).apply {
-                text = "Nevermind — Open FocusGuard"
-                isAllCaps = false
-                setTextColor(Color.parseColor("#E8EEF1"))
-                background = roundedBg(Color.parseColor("#1F2A31"), dp(14).toFloat())
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
+            card.addView(secondaryGreenButton("Close & Study Now").apply {
                 setOnClickListener {
                     dismissInternal()
                     forceExitToFocusGuard("home")
                 }
             })
-            root.addView(card)
 
+            root.addView(card)
             addViewSafely(root, fullScreenParams())
         }
     }
+
+    private fun createBackdropRoot(style: OverlayBackdropStyle): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setPadding(dp(20), dp(36), dp(20), dp(36))
+        setBackgroundColor(Color.parseColor(OverlayThemeTokens.backdropColorHexFor(style)))
+    }
+
+    private fun createGreenModalCard(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(dp(22), dp(24), dp(22), dp(22))
+        background = greenCardBg(dp(28).toFloat(), dp(2))
+        elevation = dp(18).toFloat()
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    private fun badgeText(label: String): TextView = TextView(context).apply {
+        text = label
+        setTextColor(Color.parseColor(OverlayThemeTokens.BREATHING_RING_HEX))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        typeface = Typeface.DEFAULT_BOLD
+        letterSpacing = 0.14f
+        gravity = Gravity.CENTER
+        setPadding(dp(12), dp(5), dp(12), dp(5))
+        background = roundedBg(
+            Color.parseColor(OverlayThemeTokens.BADGE_BG_HEX),
+            dp(50).toFloat(),
+            Color.parseColor(OverlayThemeTokens.CARD_BORDER_HEX),
+            dp(1)
+        )
+    }
+
+    private fun createBreathingCircle(): View = View(context).apply {
+        background = roundedBg(
+            Color.parseColor(OverlayThemeTokens.BREATHING_RING_FILL_HEX),
+            dp(48).toFloat(),
+            Color.parseColor(OverlayThemeTokens.BREATHING_RING_HEX),
+            dp(3)
+        )
+        layoutParams = LinearLayout.LayoutParams(dp(68), dp(68)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+    }
+
+    private fun startBreathingAnimation(view: View) {
+        view.animate().scaleX(1.24f).scaleY(1.24f).alpha(0.78f).setDuration(4000L).withEndAction {
+            view.animate().scaleX(0.92f).scaleY(0.92f).alpha(1f).setDuration(4000L).start()
+        }.start()
+    }
+
+    private fun primaryGreenButton(label: String, onClick: () -> Unit): Button = Button(context).apply {
+        text = label
+        isAllCaps = false
+        setTextColor(Color.parseColor(OverlayThemeTokens.PRIMARY_BUTTON_TEXT_HEX))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        typeface = Typeface.DEFAULT_BOLD
+        background = roundedBg(Color.parseColor(OverlayThemeTokens.PRIMARY_BUTTON_HEX), dp(16).toFloat())
+        setPadding(dp(18), dp(13), dp(18), dp(13))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        setOnClickListener { onClick() }
+    }
+
+    private fun secondaryGreenButton(label: String, enabled: Boolean = true): Button = Button(context).apply {
+        text = label
+        isAllCaps = false
+        isEnabled = enabled
+        setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_PRIMARY_HEX))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        background = roundedBg(
+            Color.parseColor(OverlayThemeTokens.SECONDARY_BUTTON_HEX),
+            dp(14).toFloat(),
+            Color.parseColor(OverlayThemeTokens.SECONDARY_BUTTON_BORDER_HEX),
+            dp(1)
+        )
+        setPadding(dp(16), dp(11), dp(16), dp(11))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    private fun greenInfoCard(label: String, title: String, body: String): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = roundedBg(
+                Color.parseColor(OverlayThemeTokens.CARD_INNER_HEX),
+                dp(16).toFloat(),
+                Color.parseColor(OverlayThemeTokens.CARD_BORDER_HEX),
+                dp(1)
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            addView(TextView(context).apply {
+                text = label
+                setTextColor(Color.parseColor(OverlayThemeTokens.BREATHING_RING_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.1f
+            })
+            addView(spacer(dp(3)))
+            addView(TextView(context).apply {
+                text = title
+                setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_PRIMARY_HEX))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            if (body.isNotBlank()) {
+                addView(spacer(dp(2)))
+                addView(TextView(context).apply {
+                    text = body
+                    setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_MUTED_HEX))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    maxLines = 3
+                })
+            }
+        }
+    }
+
+    private fun greenCardBg(radiusPx: Float, strokeWidthPx: Int): GradientDrawable =
+        roundedBg(
+            Color.parseColor(OverlayThemeTokens.CARD_SURFACE_HEX),
+            radiusPx,
+            Color.parseColor(OverlayThemeTokens.CARD_BORDER_HEX),
+            strokeWidthPx
+        )
 
     private fun scheduleAutoDismiss(delayMillis: Long) {
         val runnable = Runnable { dismissInternal() }
@@ -707,6 +886,21 @@ class OverlayManager(private val context: Context) {
             }
         }
         currentView = null
+        isDistractionOverlayShowing = false
+        val cb = onOverlayDismissed
+        onOverlayDismissed = null
+        cb?.invoke()
+    }
+
+    private fun dismissTintInternal() {
+        tintDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+        tintDismissRunnable = null
+        currentTintView?.let { view ->
+            if (view.isAttachedToWindow) {
+                runCatching { windowManager.removeView(view) }
+            }
+        }
+        currentTintView = null
     }
 
     private fun addViewSafely(view: View, params: WindowManager.LayoutParams) {
@@ -746,41 +940,6 @@ class OverlayManager(private val context: Context) {
         }
     }
 
-    private fun infoCard(label: String, labelColor: String, title: String, body: String): LinearLayout {
-        return LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = roundedBg(Color.parseColor("#171F24"), dp(16).toFloat(), Color.parseColor("#243038"), dp(1))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            addView(TextView(context).apply {
-                text = label
-                setTextColor(Color.parseColor(labelColor))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.1f
-            })
-            addView(spacer(dp(4)))
-            addView(TextView(context).apply {
-                text = title
-                setTextColor(Color.parseColor("#E8EEF1"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                typeface = Typeface.DEFAULT_BOLD
-            })
-            if (body.isNotBlank()) {
-                addView(spacer(dp(3)))
-                addView(TextView(context).apply {
-                    text = body
-                    setTextColor(Color.parseColor("#9BAAB3"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    maxLines = 3
-                })
-            }
-        }
-    }
-
     private fun roundedBg(
         fillColor: Int,
         radiusPx: Float,
@@ -799,10 +958,9 @@ class OverlayManager(private val context: Context) {
         layoutParams = LinearLayout.LayoutParams(1, heightPx)
     }
 
-    private fun dp(value: Int): Int =
-        TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            context.resources.displayMetrics
-        ).toInt()
+    private fun dp(value: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        value.toFloat(),
+        context.resources.displayMetrics
+    ).toInt()
 }

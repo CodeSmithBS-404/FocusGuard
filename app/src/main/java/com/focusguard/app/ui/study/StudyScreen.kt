@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,17 +25,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +50,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -51,9 +61,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,16 +82,26 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.focusguard.app.core.di.AppContainer
+import com.focusguard.app.core.permissions.PermissionHelper
+import com.focusguard.app.core.prefs.SoundscapeMode
+import com.focusguard.app.data.local.entity.PomodoroPresetEntity
 import com.focusguard.app.data.local.entity.StudyTaskEntity
 import com.focusguard.app.data.local.entity.TaskPriority
 import com.focusguard.app.data.local.entity.TaskRecurrence
+import com.focusguard.app.domain.timer.PomodoroConfig
+import com.focusguard.app.domain.timer.PomodoroEngine
 import com.focusguard.app.domain.timer.PomodoroPhase
 import com.focusguard.app.domain.timer.PomodoroState
+import com.focusguard.app.ui.components.EmptyTasksIllustration
+import com.focusguard.app.ui.components.TonalCard
+import com.focusguard.app.ui.theme.TabularNumeralStyle
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -90,18 +113,20 @@ fun StudyScreen(container: AppContainer) {
     val viewModel: StudyViewModel = viewModel(
         factory = StudyViewModel.factory(
             taskRepository = container.studyTaskRepository,
+            presetRepository = container.pomodoroPresetRepository,
             timerManager = container.pomodoroTimerManager,
             preferencesRepository = container.preferencesRepository,
             soundscapeEngine = container.soundscapeEngine
         )
     )
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
+    val presets by viewModel.presets.collectAsStateWithLifecycle()
     val timerState by viewModel.pomodoroState.collectAsStateWithLifecycle()
     val guardSettings by viewModel.settings.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddTaskDialog by remember { mutableStateOf(false) }
-    var showCustomTimerDialog by remember { mutableStateOf(false) }
+    var showManualPicker by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -120,78 +145,110 @@ fun StudyScreen(container: AppContainer) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 20.dp)
+                .background(MaterialTheme.colorScheme.background)
+                .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = "Study Hub",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            // Calm segmented toggle between Timer and Tasks
-            Row(
+            // Opaque pinned header
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
-                listOf("Pomodoro Timer", "Tasks (${tasks.count { !it.isCompleted }})")
-                    .forEachIndexed { idx, label ->
-                        val active = selectedTab == idx
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (active) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        Color.Transparent
-                                    }
-                                )
-                                .clickable { selectedTab = idx }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (active) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Study Hub",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    if (selectedTab == 0) {
+                        IconButton(onClick = { showManualPicker = true }) {
+                            Icon(
+                                Icons.Rounded.Tune,
+                                contentDescription = "Manual Pomodoro setup",
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
-            }
+                }
+                Spacer(Modifier.height(10.dp))
 
-            Spacer(Modifier.height(16.dp))
+                // Segmented toggle
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("Pomodoro", "Tasks (${tasks.count { !it.isCompleted }})")
+                        .forEachIndexed { idx, label ->
+                            val active = selectedTab == idx
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                                    )
+                                    .clickable { selectedTab = idx }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                }
+            }
 
             AnimatedContent(
                 targetState = selectedTab,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 20.dp),
                 label = "study_tab"
             ) { tab ->
                 if (tab == 0) {
                     PomodoroTabContent(
                         state = timerState,
+                        tasks = tasks.filter { !it.isCompleted },
+                        presets = presets,
                         soundscapeMode = guardSettings.soundscapeMode,
                         onSoundscapeChange = viewModel::setSoundscape,
                         studyToUnlockEnabled = guardSettings.studyToUnlockEnabled,
                         earnRatioLabel = "${guardSettings.studyEarnFocusMinutes}m → ${guardSettings.studyEarnBreakMinutes}m",
-                        onSelectPreset = viewModel::selectPreset,
-                        onCustomClick = { showCustomTimerDialog = true },
+                        onSelectPreset = viewModel::applyPreset,
+                        onDeletePreset = viewModel::deletePreset,
+                        onCustomClick = { showManualPicker = true },
+                        onLinkTask = viewModel::linkTask,
                         onStartOrResume = viewModel::startOrResumeTimer,
                         onPause = viewModel::pauseTimer,
                         onReset = viewModel::resetTimer,
-                        onSkip = viewModel::skipPhase
+                        onSkip = viewModel::skipPhase,
+                        onExtend5m = viewModel::extendFiveMinutes,
+                        onToggleAutoBreaks = viewModel::setAutoStartBreaks,
+                        onToggleAutoNextFocus = viewModel::setAutoStartNextFocus,
+                        onToggleKeepBreaksLocked = viewModel::setKeepBreaksLocked,
+                        onToggleAutoDnd = { enable ->
+                            if (enable && !PermissionHelper.hasNotificationPolicyAccess(context)) {
+                                PermissionHelper.launchSafely(context, PermissionHelper.notificationPolicySettingsIntent())
+                            } else {
+                                viewModel.setAutoDndEnabled(enable)
+                            }
+                        },
+                        onSubmitReflection = viewModel::submitReflection,
+                        onDismissReflection = viewModel::dismissReflection
                     )
                 } else {
                     TasksTabContent(
@@ -204,14 +261,23 @@ fun StudyScreen(container: AppContainer) {
         }
     }
 
-    if (showCustomTimerDialog) {
-        CustomIntervalDialog(
-            currentFocus = timerState.focusMinutes,
-            currentBreak = timerState.breakMinutes,
-            onDismiss = { showCustomTimerDialog = false },
-            onApply = { focus, brk ->
-                viewModel.selectPreset(focus, brk)
-                showCustomTimerDialog = false
+    if (showManualPicker) {
+        ManualPomodoroDialog(
+            current = PomodoroConfig(
+                focusMinutes = timerState.focusMinutes,
+                shortBreakMinutes = timerState.shortBreakMinutes,
+                longBreakMinutes = timerState.longBreakMinutes,
+                roundsBeforeLongBreak = timerState.roundsBeforeLongBreak
+            ),
+            onDismiss = { showManualPicker = false },
+            onApply = { cfg ->
+                viewModel.applyConfig(cfg.focusMinutes, cfg.shortBreakMinutes, cfg.longBreakMinutes, cfg.roundsBeforeLongBreak)
+                showManualPicker = false
+            },
+            onSavePreset = { name, cfg ->
+                viewModel.saveCustomPreset(name, cfg.focusMinutes, cfg.shortBreakMinutes, cfg.longBreakMinutes, cfg.roundsBeforeLongBreak)
+                viewModel.applyConfig(cfg.focusMinutes, cfg.shortBreakMinutes, cfg.longBreakMinutes, cfg.roundsBeforeLongBreak)
+                showManualPicker = false
             }
         )
     }
@@ -219,8 +285,8 @@ fun StudyScreen(container: AppContainer) {
     if (showAddTaskDialog) {
         AddTaskDialog(
             onDismiss = { showAddTaskDialog = false },
-            onSave = { title, subject, dueMillis, priority, recurrence ->
-                viewModel.saveTask(context, title, subject, dueMillis, priority, recurrence)
+            onSave = { title, subject, dueMillis, priority, recurrence, targetPomos ->
+                viewModel.saveTask(context, title, subject, dueMillis, priority, recurrence, targetPomos)
                 showAddTaskDialog = false
             }
         )
@@ -230,16 +296,27 @@ fun StudyScreen(container: AppContainer) {
 @Composable
 private fun PomodoroTabContent(
     state: PomodoroState,
-    soundscapeMode: com.focusguard.app.core.prefs.SoundscapeMode,
-    onSoundscapeChange: (com.focusguard.app.core.prefs.SoundscapeMode) -> Unit,
+    tasks: List<StudyTaskEntity>,
+    presets: List<PomodoroPresetEntity>,
+    soundscapeMode: SoundscapeMode,
+    onSoundscapeChange: (SoundscapeMode) -> Unit,
     studyToUnlockEnabled: Boolean,
     earnRatioLabel: String,
-    onSelectPreset: (Int, Int) -> Unit,
+    onSelectPreset: (PomodoroPresetEntity) -> Unit,
+    onDeletePreset: (PomodoroPresetEntity) -> Unit,
     onCustomClick: () -> Unit,
+    onLinkTask: (StudyTaskEntity?) -> Unit,
     onStartOrResume: () -> Unit,
     onPause: () -> Unit,
     onReset: () -> Unit,
-    onSkip: () -> Unit
+    onSkip: () -> Unit,
+    onExtend5m: () -> Unit,
+    onToggleAutoBreaks: (Boolean) -> Unit,
+    onToggleAutoNextFocus: (Boolean) -> Unit,
+    onToggleKeepBreaksLocked: (Boolean) -> Unit,
+    onToggleAutoDnd: (Boolean) -> Unit,
+    onSubmitReflection: (String) -> Unit,
+    onDismissReflection: () -> Unit
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = state.progress.coerceIn(0f, 1f),
@@ -248,87 +325,170 @@ private fun PomodoroTabContent(
     )
 
     val ringColor = when (state.phase) {
-        PomodoroPhase.BREAK -> MaterialTheme.colorScheme.secondary
+        PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.primary
     }
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    var taskMenuExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .verticalScroll(rememberScrollState())
+            .padding(top = 8.dp, bottom = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Strict Study Lock indicator
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(
-                    if (state.isStrictLockActive) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainer
+        // Post-Session Micro-Reflection strip
+        if (state.pendingReflectionSessionId != null) {
+            TonalCard(
+                cornerRadius = 18.dp,
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                contentPadding = 14.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Session complete! ${state.lastSessionMinutes}m · ${state.lastSessionUrges} urges defeated",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismissReflection, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
                     }
-                )
-                .padding(horizontal = 14.dp, vertical = 6.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("DEEP" to "Deep", "GOOD" to "Good", "DISTRACTED" to "Distracted").forEach { (key, label) ->
+                        OutlinedButton(
+                            onClick = { onSubmitReflection(key) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(vertical = 6.dp)
+                        ) {
+                            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Task-Linked Pomodoro Selector Pill
+        Box {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { taskMenuExpanded = true }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Icon(
-                    imageVector = Icons.Rounded.Lock,
+                    Icons.Rounded.Lock,
                     contentDescription = null,
-                    tint = if (state.isStrictLockActive) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    tint = if (state.linkedTaskId != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (state.isStrictLockActive) {
-                        "Strict Study Lock ACTIVE"
+                    text = if (state.linkedTaskTitle != null) {
+                        "Focusing on: ${state.linkedTaskTitle} (${state.linkedTaskCompletedPomodoros}/${state.linkedTaskTargetPomodoros})"
                     } else {
-                        "Strict Lock activates during Focus"
+                        "Focusing on: Select Task"
                     },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (state.isStrictLockActive) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelMedium.merge(TabularNumeralStyle),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            DropdownMenu(
+                expanded = taskMenuExpanded,
+                onDismissRequest = { taskMenuExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("No linked task") },
+                    onClick = {
+                        onLinkTask(null)
+                        taskMenuExpanded = false
                     }
                 )
+                tasks.forEach { task ->
+                    DropdownMenuItem(
+                        text = { Text("${task.title} (${task.completedPomodoros}/${task.targetPomodoros})") },
+                        onClick = {
+                            onLinkTask(task)
+                            taskMenuExpanded = false
+                        }
+                    )
+                }
             }
         }
 
-        Spacer(Modifier.height(22.dp))
+        // Cycle phase pills
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (state.isStrictLockActive) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainer
+                    )
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = state.phaseLabel,
+                    style = MaterialTheme.typography.labelMedium.merge(TabularNumeralStyle),
+                    color = if (state.isStrictLockActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            if (state.sessionUrgesDefeated > 0) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.secondary)
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "${state.sessionUrgesDefeated} urges defeated",
+                            style = MaterialTheme.typography.labelSmall.merge(TabularNumeralStyle),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
 
-        // Circular Countdown
+        // Circular Countdown Dial
         Box(
-            modifier = Modifier.size(230.dp),
+            modifier = Modifier.size(220.dp),
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val stroke = 14.dp.toPx()
-                drawArc(
-                    color = trackColor,
-                    startAngle = -90f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
-                )
-                drawArc(
-                    color = ringColor,
-                    startAngle = -90f,
-                    sweepAngle = 360f * animatedProgress,
-                    useCenter = false,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
-                )
+                drawArc(trackColor, -90f, 360f, false, style = Stroke(width = stroke, cap = StrokeCap.Round))
+                drawArc(ringColor, -90f, 360f * animatedProgress, false, style = Stroke(width = stroke, cap = StrokeCap.Round))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = when (state.phase) {
                         PomodoroPhase.FOCUS -> "DEEP FOCUS"
-                        PomodoroPhase.BREAK -> "EYE & MIND BREAK"
+                        PomodoroPhase.SHORT_BREAK -> "SHORT BREAK"
+                        PomodoroPhase.LONG_BREAK -> "LONG BREAK"
                         PomodoroPhase.IDLE -> "READY"
                     },
                     style = MaterialTheme.typography.labelMedium,
@@ -337,59 +497,73 @@ private fun PomodoroTabContent(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = state.formattedTime,
-                    style = MaterialTheme.typography.displayLarge,
+                    style = MaterialTheme.typography.displayLarge.merge(TabularNumeralStyle),
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    softWrap = false
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "${state.completedSessions} completed today",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "${state.focusMinutes}/${state.shortBreakMinutes}/${state.longBreakMinutes}m · ${state.completedSessions} done",
+                    style = MaterialTheme.typography.labelSmall.merge(TabularNumeralStyle),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
         }
 
-        Spacer(Modifier.height(24.dp))
-
-        // Preset pills
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilterChip(
-                selected = state.focusMinutes == 25 && state.breakMinutes == 5,
-                onClick = { onSelectPreset(25, 5) },
-                enabled = !state.isRunning,
-                label = { Text("25 / 5") },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.primary
+        // Saved & built-in presets strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            presets.forEach { preset ->
+                val isSelected = state.focusMinutes == preset.focusMinutes &&
+                    state.shortBreakMinutes == preset.shortBreakMinutes &&
+                    state.longBreakMinutes == preset.longBreakMinutes
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelectPreset(preset) },
+                    enabled = !state.isRunning,
+                    label = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(preset.name, maxLines = 1, softWrap = false)
+                            if (!preset.isBuiltIn && !state.isRunning) {
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Delete preset",
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clickable { onDeletePreset(preset) }
+                                )
+                            }
+                        }
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.primary
+                    )
                 )
-            )
+            }
             FilterChip(
-                selected = state.focusMinutes == 50 && state.breakMinutes == 10,
-                onClick = { onSelectPreset(50, 10) },
-                enabled = !state.isRunning,
-                label = { Text("50 / 10") },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.primary
-                )
-            )
-            FilterChip(
-                selected = !((state.focusMinutes == 25 && state.breakMinutes == 5) ||
-                    (state.focusMinutes == 50 && state.breakMinutes == 10)),
+                selected = false,
                 onClick = onCustomClick,
                 enabled = !state.isRunning,
-                label = { Text("Custom") },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                )
+                label = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Custom", maxLines = 1, softWrap = false)
+                    }
+                }
             )
         }
 
-        Spacer(Modifier.height(22.dp))
-
-        // Controls
+        // Primary Controls (Fixed 24.dp Skip icon matching Reset!)
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -397,16 +571,17 @@ private fun PomodoroTabContent(
             OutlinedButton(
                 onClick = onReset,
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.height(52.dp)
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(52.dp)
             ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Reset")
+                Icon(Icons.Rounded.Refresh, contentDescription = "Reset", modifier = Modifier.size(24.dp))
             }
 
             Button(
                 onClick = if (state.isRunning) onPause else onStartOrResume,
                 modifier = Modifier
                     .height(56.dp)
-                    .width(168.dp),
+                    .width(156.dp),
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ringColor,
@@ -415,112 +590,273 @@ private fun PomodoroTabContent(
             ) {
                 Icon(
                     imageVector = if (state.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = null
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp)
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = if (state.isRunning) "Pause" else "Start",
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
             OutlinedButton(
                 onClick = onSkip,
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.height(52.dp)
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(52.dp)
             ) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Skip phase")
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Skip phase", modifier = Modifier.size(24.dp))
             }
         }
 
-        Spacer(Modifier.height(20.dp))
-
-        // Offline Study Soundscape (100% programmatic, capped <= 50% safe headphone level)
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        // +5 Min Flow Extension
+        OutlinedButton(
+            onClick = onExtend5m,
+            shape = RoundedCornerShape(14.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Offline Focus Soundscape",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Text(
-                    text = "Zero internet, zero large files. Auto-capped safely under 50% and pauses on Ear Rest breaks.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.focusguard.app.core.prefs.SoundscapeMode.entries.forEach { mode ->
-                        val label = when (mode) {
-                            com.focusguard.app.core.prefs.SoundscapeMode.OFF -> "Off"
-                            com.focusguard.app.core.prefs.SoundscapeMode.BROWN_NOISE -> "Brown Noise"
-                            com.focusguard.app.core.prefs.SoundscapeMode.GENTLE_RAIN -> "Gentle Rain"
-                        }
-                        FilterChip(
-                            selected = soundscapeMode == mode,
-                            onClick = { onSoundscapeChange(mode) },
-                            label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        )
-                    }
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("+5 min Flow Extension", maxLines = 1)
+        }
+
+        // Automation & Focus DND controls
+        TonalCard(contentPadding = 14.dp) {
+            Text("Cycle Automation & Focus Sync", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(6.dp))
+            MiniSwitchRow("Auto-start Breaks", state.autoStartBreaks, onToggleAutoBreaks)
+            MiniSwitchRow("Auto-start Next Focus", state.autoStartNextFocus, onToggleAutoNextFocus)
+            MiniSwitchRow("Keep Breaks Strictly Locked", state.keepBreaksLocked, onToggleKeepBreaksLocked)
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.DoNotDisturbOn, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Auto Focus DND", style = MaterialTheme.typography.bodyMedium)
+                    Text("Calls still ring; restores on break", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Switch(checked = state.autoDndEnabled, onCheckedChange = onToggleAutoDnd)
             }
         }
 
-        if (studyToUnlockEnabled) {
-            Spacer(Modifier.height(12.dp))
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                )
+        // Offline Focus Soundscape (never clipped!)
+        TonalCard(contentPadding = 16.dp) {
+            Text(
+                text = "Offline Focus Soundscape",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Zero internet, zero large files. Auto-capped safely under 50% and pauses on Ear Rest breaks.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Study-to-Unlock earning: $earnRatioLabel",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary
+                SoundscapeMode.entries.forEach { mode ->
+                    val label = when (mode) {
+                        SoundscapeMode.OFF -> "Off"
+                        SoundscapeMode.BROWN_NOISE -> "Brown Noise"
+                        SoundscapeMode.GENTLE_RAIN -> "Gentle Rain"
+                    }
+                    FilterChip(
+                        selected = soundscapeMode == mode,
+                        onClick = { onSoundscapeChange(mode) },
+                        label = { Text(label, maxLines = 1, softWrap = false) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        )
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+        if (studyToUnlockEnabled) {
+            TonalCard(
+                cornerRadius = 18.dp,
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                contentPadding = 14.dp
+            ) {
                 Text(
-                    text = "How Strict Study Lock works",
+                    text = "Study-to-Unlock earning: $earnRatioLabel",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Opening Instagram, YouTube, or any guarded distraction app while this focus timer runs triggers an immediate full-screen redirect back to your study session.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun ManualPomodoroDialog(
+    current: PomodoroConfig,
+    onDismiss: () -> Unit,
+    onApply: (PomodoroConfig) -> Unit,
+    onSavePreset: (String, PomodoroConfig) -> Unit
+) {
+    var focusText by remember { mutableStateOf(current.focusMinutes.toString()) }
+    var shortBreakText by remember { mutableStateOf(current.shortBreakMinutes.toString()) }
+    var longBreakText by remember { mutableStateOf(current.longBreakMinutes.toString()) }
+    var roundsText by remember { mutableStateOf(current.roundsBeforeLongBreak.toString()) }
+    var presetName by remember { mutableStateOf("") }
+
+    val focusVal = PomodoroEngine.parseBoundedInt(focusText, PomodoroConfig.MIN_FOCUS_MIN, PomodoroConfig.MAX_FOCUS_MIN)
+    val shortVal = PomodoroEngine.parseBoundedInt(shortBreakText, PomodoroConfig.MIN_SHORT_BREAK_MIN, PomodoroConfig.MAX_SHORT_BREAK_MIN)
+    val longVal = PomodoroEngine.parseBoundedInt(longBreakText, PomodoroConfig.MIN_LONG_BREAK_MIN, PomodoroConfig.MAX_LONG_BREAK_MIN)
+    val roundsVal = PomodoroEngine.parseBoundedInt(roundsText, PomodoroConfig.MIN_ROUNDS, PomodoroConfig.MAX_ROUNDS)
+    val valid = focusVal != null && shortVal != null && longVal != null && roundsVal != null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        title = { Text("Manual Pomodoro Setup") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                NumberStepperField(
+                    label = "Focus Duration (1–180m)",
+                    valueText = focusText,
+                    isError = focusVal == null,
+                    quickChips = listOf(15, 25, 45, 50, 90),
+                    onValueChange = { focusText = it }
+                )
+                NumberStepperField(
+                    label = "Short Break (1–60m)",
+                    valueText = shortBreakText,
+                    isError = shortVal == null,
+                    quickChips = listOf(3, 5, 10, 15),
+                    onValueChange = { shortBreakText = it }
+                )
+                NumberStepperField(
+                    label = "Long Break (5–90m)",
+                    valueText = longBreakText,
+                    isError = longVal == null,
+                    quickChips = listOf(10, 15, 20, 30),
+                    onValueChange = { longBreakText = it }
+                )
+                NumberStepperField(
+                    label = "Rounds before Long Break (2–8)",
+                    valueText = roundsText,
+                    isError = roundsVal == null,
+                    quickChips = listOf(2, 3, 4, 6),
+                    onValueChange = { roundsText = it }
+                )
+                OutlinedTextField(
+                    value = presetName,
+                    onValueChange = { presetName = it },
+                    label = { Text("Preset name (optional to save)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (presetName.isNotBlank()) {
+                    OutlinedButton(
+                        enabled = valid,
+                        onClick = {
+                            val cfg = PomodoroConfig(focusVal!!, shortVal!!, longVal!!, roundsVal!!)
+                            onSavePreset(presetName, cfg)
+                        }
+                    ) {
+                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Save")
+                    }
+                }
+                Button(
+                    enabled = valid,
+                    onClick = {
+                        val cfg = PomodoroConfig(focusVal!!, shortVal!!, longVal!!, roundsVal!!)
+                        onApply(cfg)
+                    }
+                ) { Text("Apply") }
+            }
+        }
+    )
+}
+
+@Composable
+private fun NumberStepperField(
+    label: String,
+    valueText: String,
+    isError: Boolean,
+    quickChips: List<Int>,
+    onValueChange: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    val cur = valueText.toIntOrNull() ?: 1
+                    onValueChange((cur - 1).coerceAtLeast(1).toString())
+                },
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(40.dp),
+                shape = RoundedCornerShape(10.dp)
+            ) { Icon(Icons.Rounded.Remove, contentDescription = "Decrease", modifier = Modifier.size(18.dp)) }
+
+            OutlinedTextField(
+                value = valueText,
+                onValueChange = { raw -> if (raw.length <= 3 && raw.all { it.isDigit() }) onValueChange(raw) },
+                isError = isError,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+                textStyle = MaterialTheme.typography.titleMedium.merge(TabularNumeralStyle)
+            )
+
+            OutlinedButton(
+                onClick = {
+                    val cur = valueText.toIntOrNull() ?: 1
+                    onValueChange((cur + 1).coerceAtMost(180).toString())
+                },
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(40.dp),
+                shape = RoundedCornerShape(10.dp)
+            ) { Icon(Icons.Rounded.Add, contentDescription = "Increase", modifier = Modifier.size(18.dp)) }
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            quickChips.forEach { v ->
+                FilterChip(
+                    selected = valueText == v.toString(),
+                    onClick = { onValueChange(v.toString()) },
+                    label = { Text("$v", style = MaterialTheme.typography.labelSmall.merge(TabularNumeralStyle)) }
                 )
             }
         }
-        Spacer(Modifier.height(20.dp))
     }
 }
 
@@ -537,7 +873,7 @@ private fun TasksTabContent(
     if (tasks.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                com.focusguard.app.ui.components.EmptyTasksIllustration()
+                EmptyTasksIllustration()
                 Text("No study reminders yet", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Tap + to schedule AlarmManager study reminders.",
@@ -550,7 +886,7 @@ private fun TasksTabContent(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(bottom = 88.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (upcoming.isNotEmpty()) {
@@ -563,15 +899,15 @@ private fun TasksTabContent(
                 )
             }
             items(upcoming, key = { it.id }) { task ->
-                val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState(
+                val dismissState = rememberSwipeToDismissBoxState(
                     confirmValueChange = { value ->
-                        if (value == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd) {
+                        if (value == SwipeToDismissBoxValue.StartToEnd) {
                             onToggleComplete(task)
                         }
                         false
                     }
                 )
-                androidx.compose.material3.SwipeToDismissBox(
+                SwipeToDismissBox(
                     state = dismissState,
                     enableDismissFromEndToStart = false,
                     backgroundContent = {
@@ -655,11 +991,7 @@ private fun TaskCard(
                 Text(
                     text = task.title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (task.isCompleted) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
+                    color = if (task.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null
                 )
                 Spacer(Modifier.height(3.dp))
@@ -667,30 +999,19 @@ private fun TaskCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = task.priority.name,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = priorityColor
-                    )
+                    Text(task.priority.name, style = MaterialTheme.typography.labelSmall, color = priorityColor)
                     if (task.subject.isNotBlank()) {
-                        Text(
-                            text = "· ${task.subject}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
+                        Text("· ${task.subject}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                     }
+                    Text("· ${task.recurrence.name}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        text = "· ${task.recurrence.name}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        "· ${task.completedPomodoros}/${task.targetPomodoros} sess",
+                        style = MaterialTheme.typography.labelSmall.merge(TabularNumeralStyle),
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = formattedDue,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(formattedDue, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = onDelete) {
                 Icon(
@@ -705,57 +1026,17 @@ private fun TaskCard(
 }
 
 @Composable
-private fun CustomIntervalDialog(
-    currentFocus: Int,
-    currentBreak: Int,
-    onDismiss: () -> Unit,
-    onApply: (Int, Int) -> Unit
-) {
-    var focusMins by remember { mutableIntStateOf(currentFocus) }
-    var breakMins by remember { mutableIntStateOf(currentBreak) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        title = { Text("Custom Pomodoro") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Focus: $focusMins min", style = MaterialTheme.typography.titleSmall)
-                Slider(
-                    value = focusMins.toFloat(),
-                    onValueChange = { focusMins = it.toInt() },
-                    valueRange = 5f..120f
-                )
-                Text("Break: $breakMins min", style = MaterialTheme.typography.titleSmall)
-                Slider(
-                    value = breakMins.toFloat(),
-                    onValueChange = { breakMins = it.toInt() },
-                    valueRange = 1f..30f
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-        confirmButton = {
-            Button(onClick = { onApply(focusMins, breakMins) }) { Text("Apply") }
-        }
-    )
-}
-
-@Composable
 private fun AddTaskDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String, Long, TaskPriority, TaskRecurrence) -> Unit
+    onSave: (String, String, Long, TaskPriority, TaskRecurrence, Int) -> Unit
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf("") }
     var priority by remember { mutableStateOf(TaskPriority.MEDIUM) }
     var recurrence by remember { mutableStateOf(TaskRecurrence.ONCE) }
-    var dueAtMillis by remember {
-        mutableLongStateOf(System.currentTimeMillis() + 60 * 60 * 1000L)
-    }
+    var targetPomos by remember { mutableIntStateOf(2) }
+    var dueAtMillis by remember { mutableLongStateOf(System.currentTimeMillis() + 60 * 60 * 1000L) }
 
     val dateFormatter = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
     val timeFormatter = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
@@ -783,7 +1064,21 @@ private fun AddTaskDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Target Pomodoros: $targetPomos", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { targetPomos = (targetPomos - 1).coerceAtLeast(1) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                        OutlinedButton(onClick = { targetPomos = (targetPomos + 1).coerceAtMost(12) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
@@ -803,9 +1098,9 @@ private fun AddTaskDialog(
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(dateFormatter.format(Date(dueAtMillis)), style = MaterialTheme.typography.labelMedium)
+                        Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(dateFormatter.format(Date(dueAtMillis)), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = {
@@ -825,43 +1120,37 @@ private fun AddTaskDialog(
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(timeFormatter.format(Date(dueAtMillis)), style = MaterialTheme.typography.labelMedium)
+                        Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(timeFormatter.format(Date(dueAtMillis)), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
-
-                Text("Priority", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Priority", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TaskPriority.entries.forEach { p ->
                         FilterChip(
                             selected = priority == p,
                             onClick = { priority = p },
-                            label = { Text(p.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                            label = { Text(p.name, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
-
-                Text("Repeat", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Repeat", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TaskRecurrence.entries.forEach { r ->
                         FilterChip(
                             selected = recurrence == r,
                             onClick = { recurrence = r },
-                            label = { Text(r.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                            label = { Text(r.name, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         confirmButton = {
-            Button(
-                onClick = { onSave(title, subject, dueAtMillis, priority, recurrence) }
-            ) {
-                Text("Schedule")
+            Button(onClick = { onSave(title, subject, dueAtMillis, priority, recurrence, targetPomos) }) {
+                Text("Save")
             }
         }
     )

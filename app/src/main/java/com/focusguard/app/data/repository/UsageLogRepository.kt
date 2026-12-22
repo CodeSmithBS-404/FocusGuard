@@ -23,6 +23,9 @@ class UsageLogRepository(private val dao: UsageLogDao) {
     fun observeWeeklyTotals(): Flow<List<DailyTypeTotal>> =
         dao.observeDailyTotalsSince(dateKeyDaysAgo(6))
 
+    fun observeLast30DaysTotals(): Flow<List<DailyTypeTotal>> =
+        dao.observeDailyTotalsSince(dateKeyDaysAgo(29))
+
     fun observePeakDistractionHour(): Flow<HourlyTotal?> =
         dao.observePeakDistractionHourSince(dateKeyDaysAgo(6))
 

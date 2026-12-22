@@ -56,6 +56,7 @@ fun SystemDiagnosticsCard(
     syncedEventCount: Int,
     extremeModeActive: Boolean,
     normalAutoForceExit: Boolean,
+    overlayBackdropStyle: com.focusguard.app.core.prefs.OverlayBackdropStyle = com.focusguard.app.core.prefs.OverlayBackdropStyle.RED_STOP_WASH,
     onRestartService: () -> Unit,
     onOpenPermissions: () -> Unit,
     onPermissionsChanged: () -> Unit
@@ -153,7 +154,7 @@ fun SystemDiagnosticsCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "${liveMonitor.currentPackageName ?: "none"} · Session ${liveMonitor.activeSessionElapsedSeconds}s · $syncedEventCount synced events",
+                    text = "${liveMonitor.currentPackageName ?: "none"} · Session ${liveMonitor.activeSessionElapsedSeconds}s · ${java.text.NumberFormat.getIntegerInstance().format(syncedEventCount)} synced events",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -168,14 +169,14 @@ fun SystemDiagnosticsCard(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text("Audio & Headphone Status", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Audio & Call-Safe Guard", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     text = "${audioSnapshot.deviceName} (${audioSnapshot.deviceTypeLabel})",
                     style = MaterialTheme.typography.titleSmall,
                     color = if (audioSnapshot.isHeadphonesConnected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Volume: ${audioSnapshot.volumePercent}% (${audioSnapshot.volumeZone.label}) · ${if (audioSnapshot.isAudioPlaying) "Playing" else "Silent"} · ${if (audioSnapshot.isAudioKillSwitchActive) "MUTED LOCK" else "${audioSnapshot.continuousListeningMinutes}m continuous"}",
+                    text = "Volume: ${audioSnapshot.volumePercent}% (${audioSnapshot.volumeZone.label}) · ${if (audioSnapshot.isCallActive) "CALL ACTIVE (Protected)" else if (audioSnapshot.isMediaPausedByGuard) "MEDIA PAUSED" else if (audioSnapshot.isAudioPlaying) "Playing" else "Silent"} · ${if (audioSnapshot.isAudioKillSwitchActive) "MUTED LOCK" else "${audioSnapshot.continuousListeningMinutes}m continuous"}",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (audioSnapshot.volumePercent >= 80 || audioSnapshot.isAudioKillSwitchActive) {
                         MaterialTheme.colorScheme.error
@@ -269,6 +270,37 @@ fun SystemDiagnosticsCard(
                         PermissionHelper.launchSafely(context, PermissionHelper.overlayPermissionIntent(context))
                         return@OutlinedButton
                     }
+                    Toast.makeText(context, "Start music & open Instagram — Red Shield + Media Pause in 5s!", Toast.LENGTH_LONG).show()
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        val paused = container.headphoneMonitor.pauseMediaSafely()
+                        scope.launch {
+                            val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
+                            container.overlayManager.showEyeRestShield(
+                                appName = "Instagram",
+                                pinnedNoteTitle = pinnedNote?.title ?: "Today's Study Focus",
+                                backdropStyle = com.focusguard.app.core.prefs.OverlayBackdropStyle.RED_STOP_WASH,
+                                countdownSeconds = 20,
+                                onDismissed = { container.headphoneMonitor.releaseMediaPause() }
+                            )
+                            if (!paused) {
+                                Toast.makeText(context, "Call active — audio untouched (Call-Safe Guard)!", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }, 5_000L)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Test Red Screen + Media Pause (5s delay)")
+            }
+
+            OutlinedButton(
+                onClick = {
+                    if (!PermissionHelper.hasOverlayPermission(context)) {
+                        Toast.makeText(context, "Grant 'Display Over Other Apps' first.", Toast.LENGTH_LONG).show()
+                        PermissionHelper.launchSafely(context, PermissionHelper.overlayPermissionIntent(context))
+                        return@OutlinedButton
+                    }
                     Toast.makeText(context, "Switch to Instagram now — overlay pops in 5s!", Toast.LENGTH_LONG).show()
                     Handler(Looper.getMainLooper()).postDelayed({
                         scope.launch {
@@ -280,7 +312,8 @@ fun SystemDiagnosticsCard(
                                 reasonLabel = "Live Normal Mode over-app pop-up test",
                                 nextTaskTitle = nextTask?.title ?: "Review key lecture notes",
                                 pinnedNoteTitle = pinnedNote?.title ?: "Today's Study Focus",
-                                pinnedNoteBody = pinnedNote?.content ?: "Tap Force Exit & Study to kick out of Instagram.",
+                                pinnedNoteBody = pinnedNote?.content ?: "Tap Close & Study Now to kick out of Instagram.",
+                                backdropStyle = overlayBackdropStyle,
                                 allowSnooze = true
                             )
                         }
@@ -309,6 +342,7 @@ fun SystemDiagnosticsCard(
                                 reasonLabel = "Live Auto Force-Exit countdown test",
                                 nextTaskTitle = nextTask?.title ?: "Review key lecture notes",
                                 pinnedNoteTitle = pinnedNote?.title ?: "Today's Study Focus",
+                                backdropStyle = overlayBackdropStyle,
                                 countdownSeconds = 5
                             )
                         }

@@ -255,4 +255,83 @@ object NotificationHelper {
             .setContentIntent(createOpenAppPendingIntent(context, "home", NOTIF_ID_MONITOR))
             .build()
     }
+
+    const val NOTIF_ID_POMODORO_ONGOING = 4002
+
+    private fun pomodoroActionPendingIntent(
+        context: Context,
+        action: String,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(context, com.focusguard.app.domain.timer.PomodoroActionReceiver::class.java).apply {
+            this.action = action
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    fun updatePomodoroOngoingNotification(
+        context: Context,
+        phaseTitle: String,
+        timeFormatted: String,
+        subtitle: String,
+        isRunning: Boolean
+    ) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+        val pauseLabel = if (isRunning) "Pause" else "Resume"
+        val notification = NotificationCompat.Builder(context, CHANNEL_MONITOR_ONGOING)
+            .setSmallIcon(R.drawable.ic_notification_status)
+            .setContentTitle("$phaseTitle · $timeFormatted")
+            .setContentText(subtitle)
+            .setOngoing(isRunning)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setContentIntent(createOpenAppPendingIntent(context, "study", NOTIF_ID_POMODORO_ONGOING))
+            .addAction(
+                0,
+                pauseLabel,
+                pomodoroActionPendingIntent(
+                    context,
+                    com.focusguard.app.domain.timer.PomodoroActionReceiver.ACTION_PAUSE_RESUME,
+                    4101
+                )
+            )
+            .addAction(
+                0,
+                "+5 Min",
+                pomodoroActionPendingIntent(
+                    context,
+                    com.focusguard.app.domain.timer.PomodoroActionReceiver.ACTION_EXTEND_5M,
+                    4102
+                )
+            )
+            .addAction(
+                0,
+                "Skip",
+                pomodoroActionPendingIntent(
+                    context,
+                    com.focusguard.app.domain.timer.PomodoroActionReceiver.ACTION_SKIP_PHASE,
+                    4103
+                )
+            )
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIF_ID_POMODORO_ONGOING, notification)
+        }
+    }
+
+    fun cancelPomodoroOngoingNotification(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(NOTIF_ID_POMODORO_ONGOING)
+        }
+    }
 }

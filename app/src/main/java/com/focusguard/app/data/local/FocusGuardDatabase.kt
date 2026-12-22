@@ -9,12 +9,16 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.focusguard.app.data.local.dao.AppLimitDao
 import com.focusguard.app.data.local.dao.EarHealthDao
+import com.focusguard.app.data.local.dao.FocusSessionDao
+import com.focusguard.app.data.local.dao.PomodoroPresetDao
 import com.focusguard.app.data.local.dao.StudyNoteDao
 import com.focusguard.app.data.local.dao.StudyTaskDao
 import com.focusguard.app.data.local.dao.UsageLogDao
 import com.focusguard.app.data.local.entity.AppLimitEntity
 import com.focusguard.app.data.local.entity.ChecklistItem
 import com.focusguard.app.data.local.entity.EarHealthSummaryEntity
+import com.focusguard.app.data.local.entity.FocusSessionEntity
+import com.focusguard.app.data.local.entity.PomodoroPresetEntity
 import com.focusguard.app.data.local.entity.StudyNoteEntity
 import com.focusguard.app.data.local.entity.StudyTaskEntity
 import com.focusguard.app.data.local.entity.TaskPriority
@@ -30,9 +34,11 @@ import kotlinx.coroutines.launch
         StudyNoteEntity::class,
         AppLimitEntity::class,
         UsageLogEntity::class,
-        EarHealthSummaryEntity::class
+        EarHealthSummaryEntity::class,
+        PomodoroPresetEntity::class,
+        FocusSessionEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -43,6 +49,8 @@ abstract class FocusGuardDatabase : RoomDatabase() {
     abstract fun appLimitDao(): AppLimitDao
     abstract fun usageLogDao(): UsageLogDao
     abstract fun earHealthDao(): EarHealthDao
+    abstract fun pomodoroPresetDao(): PomodoroPresetDao
+    abstract fun focusSessionDao(): FocusSessionDao
 
     companion object {
         private const val DB_NAME = "focusguard.db"
@@ -66,6 +74,53 @@ abstract class FocusGuardDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `study_tasks` ADD COLUMN `targetPomodoros` INTEGER NOT NULL DEFAULT 1"
+                )
+                db.execSQL(
+                    "ALTER TABLE `study_tasks` ADD COLUMN `completedPomodoros` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `pomodoro_presets` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `focusMinutes` INTEGER NOT NULL,
+                        `shortBreakMinutes` INTEGER NOT NULL,
+                        `longBreakMinutes` INTEGER NOT NULL,
+                        `roundsBeforeLongBreak` INTEGER NOT NULL,
+                        `isBuiltIn` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `focus_sessions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `dateKey` TEXT NOT NULL,
+                        `durationSeconds` INTEGER NOT NULL,
+                        `qualityRating` TEXT NOT NULL,
+                        `urgesDefeated` INTEGER NOT NULL,
+                        `linkedTaskId` INTEGER,
+                        `completedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `pomodoro_presets` (`name`, `focusMinutes`, `shortBreakMinutes`, `longBreakMinutes`, `roundsBeforeLongBreak`, `isBuiltIn`, `createdAtMillis`)
+                    VALUES
+                        ('25/5 Classic', 25, 5, 15, 4, 1, 1),
+                        ('50/10 Deep', 50, 10, 20, 4, 1, 2),
+                        ('15/3 Quick Sprint', 15, 3, 10, 4, 1, 3)
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: FocusGuardDatabase? = null
 
@@ -76,7 +131,7 @@ abstract class FocusGuardDatabase : RoomDatabase() {
                     FocusGuardDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .addCallback(SeedCallback())
                     .build()
                     .also { INSTANCE = it }
@@ -180,8 +235,14 @@ abstract class FocusGuardDatabase : RoomDatabase() {
                     subject = "Study",
                     dueAtMillis = twoHoursLater,
                     priority = TaskPriority.HIGH,
-                    recurrence = TaskRecurrence.DAILY
+                    recurrence = TaskRecurrence.DAILY,
+                    targetPomodoros = 2,
+                    completedPomodoros = 0
                 )
+            )
+
+            database.pomodoroPresetDao().insertAllIgnore(
+                com.focusguard.app.data.repository.PomodoroPresetRepository.builtInPresets()
             )
         }
     }

@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -69,7 +70,9 @@ import com.focusguard.app.data.local.entity.TaskPriority
 import com.focusguard.app.domain.rewards.StudyUnlockEngine
 import com.focusguard.app.ui.components.EyeRestIllustration
 import com.focusguard.app.ui.components.TonalCard
+import com.focusguard.app.ui.theme.TabularNumeralStyle
 import kotlinx.coroutines.delay
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -122,28 +125,37 @@ fun HomeScreen(
     }
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val timeFormatter = remember { SimpleDateFormat("EEE, h:mm a", Locale.getDefault()) }
+    val numFmt = remember { NumberFormat.getIntegerInstance(Locale.getDefault()) }
+    val statusPrefix = if (state.isServiceRunning) "Guard Active" else "Monitor Paused"
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Expressive header with Settings icon
+        // Opaque pinned top header (zero status-bar bleed on scroll)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("FocusGuard", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
                 Text(
-                    text = "${state.liveMonitor.currentAppName ?: "Calm & Ready"} · ${state.syncedEventCount} events synced",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    "FocusGuard",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "$statusPrefix · ${numFmt.format(state.syncedEventCount)} events synced",
+                    style = MaterialTheme.typography.labelSmall.merge(TabularNumeralStyle),
+                    color = if (state.isServiceRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -157,277 +169,310 @@ fun HomeScreen(
             }
         }
 
-        // Hero Split Ring Card (Screen Health + Ear Health)
-        TonalCard(cornerRadius = 28.dp, contentPadding = 20.dp) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Split concentric ring
-                Box(modifier = Modifier.size(128.dp), contentAlignment = Alignment.Center) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val outerStroke = 10.dp.toPx()
-                        val gap = 6.dp.toPx()
-                        val innerStroke = 8.dp.toPx()
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Hero Split Ring Card — fixed ring + non-wrapping tabular metric values
+            TonalCard(cornerRadius = 28.dp, contentPadding = 18.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.size(118.dp), contentAlignment = Alignment.Center) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val outerStroke = 10.dp.toPx()
+                            val gap = 6.dp.toPx()
+                            val innerStroke = 8.dp.toPx()
 
-                        // Outer ring track + progress (Screen Health)
-                        drawArc(trackColor, -90f, 360f, false, style = Stroke(outerStroke, cap = StrokeCap.Round))
-                        drawArc(screenColor, -90f, 360f * screenScoreAnim, false, style = Stroke(outerStroke, cap = StrokeCap.Round))
+                            drawArc(trackColor, -90f, 360f, false, style = Stroke(outerStroke, cap = StrokeCap.Round))
+                            drawArc(screenColor, -90f, 360f * screenScoreAnim, false, style = Stroke(outerStroke, cap = StrokeCap.Round))
 
-                        // Inner ring track + progress (Ear Health)
-                        val inset = outerStroke / 2f + gap + innerStroke / 2f
-                        val innerTopLeft = Offset(inset, inset)
-                        val innerSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-                        drawArc(trackColor, -90f, 360f, false, innerTopLeft, innerSize, style = Stroke(innerStroke, cap = StrokeCap.Round))
-                        drawArc(earColor, -90f, 360f * earScoreAnim, false, innerTopLeft, innerSize, style = Stroke(innerStroke, cap = StrokeCap.Round))
+                            val inset = outerStroke / 2f + gap + innerStroke / 2f
+                            val innerTopLeft = Offset(inset, inset)
+                            val innerSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                            drawArc(trackColor, -90f, 360f, false, innerTopLeft, innerSize, style = Stroke(innerStroke, cap = StrokeCap.Round))
+                            drawArc(earColor, -90f, 360f * earScoreAnim, false, innerTopLeft, innerSize, style = Stroke(innerStroke, cap = StrokeCap.Round))
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "${state.combinedHealthScore}",
+                                style = MaterialTheme.typography.headlineMedium.merge(TabularNumeralStyle),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = state.healthLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = screenColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "${state.combinedHealthScore}",
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(state.healthLabel, style = MaterialTheme.typography.labelSmall, color = screenColor)
+
+                    Spacer(Modifier.width(12.dp))
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SplitMetric("Screen Health", "${state.screenHealthScore}/100", screenColor)
+                        SplitMetric("Ear Health", "${state.earHealthScore}/100", earColor)
+                        SplitMetric("Scroll Budget", "${state.recreationalMinutesToday}/${state.dailyBudgetMinutes}m", MaterialTheme.colorScheme.tertiary)
+                        SplitMetric("Study Today", "${state.studyMinutesToday}m", MaterialTheme.colorScheme.primary)
                     }
-                }
-
-                Spacer(Modifier.width(18.dp))
-
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    SplitMetric("Screen Health", "${state.screenHealthScore}/100", screenColor)
-                    SplitMetric("Ear Health", "${state.earHealthScore}/100", earColor)
-                    SplitMetric("Scroll Budget", "${state.recreationalMinutesToday}/${state.dailyBudgetMinutes}m", MaterialTheme.colorScheme.tertiary)
-                    SplitMetric("Study Today", "${state.studyMinutesToday}m", MaterialTheme.colorScheme.primary)
                 }
             }
-        }
 
-        // Earned Break Balance pill (Study-to-Unlock)
-        if (state.studyToUnlockEnabled) {
-            TonalCard(
-                cornerRadius = 18.dp,
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-                contentPadding = 14.dp
+            // Earned Break Balance pill (Study-to-Unlock)
+            if (state.studyToUnlockEnabled) {
+                TonalCard(
+                    cornerRadius = 18.dp,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                    contentPadding = 14.dp
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Earned Break Balance", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Text(
+                            text = StudyUnlockEngine.formatBalance(state.earnedBreakSeconds),
+                            style = MaterialTheme.typography.titleMedium.merge(TabularNumeralStyle),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            // Smart Modes Strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                listOf(
+                    SmartModePreset.DEEP_STUDY to "Deep Study",
+                    SmartModePreset.EXAM_CRUNCH to "Exam Crunch",
+                    SmartModePreset.SAFE_LISTENING to "Safe Listening",
+                    SmartModePreset.SLEEP_SHIELD to "Sleep Shield"
+                ).forEach { (preset, label) ->
+                    FilterChip(
+                        selected = state.activeSmartMode == preset,
+                        onClick = { viewModel.applySmartMode(context, preset) },
+                        label = { Text(label, maxLines = 1, softWrap = false) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = if (preset == SmartModePreset.EXAM_CRUNCH) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                            selectedLabelColor = if (preset == SmartModePreset.EXAM_CRUNCH) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+                    )
+                }
+            }
+
+            if (!permissions.allGranted) {
+                TonalCard(
+                    cornerRadius = 18.dp,
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
+                    borderColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f),
+                    onClick = onOpenPermissions,
+                    contentPadding = 14.dp
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "${permissions.grantedCount}/4 core permissions ready — tap to finish Setup",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+
+            // Quick Focus Card (single-line title, crisp aligned buttons)
+            TonalCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Earned Break Balance", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (state.pomodoroState.isRunning) "Focus Active" else "Quick Focus",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${state.pomodoroState.formattedTime} · ${state.currentStreakDays}d streak",
+                            style = MaterialTheme.typography.labelLarge.merge(TabularNumeralStyle),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
-                    Text(
-                        text = StudyUnlockEngine.formatBalance(state.earnedBreakSeconds),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Spacer(Modifier.width(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = viewModel::togglePomodoro,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Icon(
+                                if (state.pomodoroState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (state.pomodoroState.isRunning) "Pause" else "Start", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(onClick = onNavigateToStudy, shape = RoundedCornerShape(14.dp)) {
+                            Text("Open", maxLines = 1, softWrap = false)
+                        }
+                    }
                 }
             }
-        }
 
-        // Smart Modes Strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf(
-                SmartModePreset.DEEP_STUDY to "Deep Study",
-                SmartModePreset.EXAM_CRUNCH to "Exam Crunch",
-                SmartModePreset.SAFE_LISTENING to "Safe Listening",
-                SmartModePreset.SLEEP_SHIELD to "Sleep Shield"
-            ).forEach { (preset, label) ->
-                FilterChip(
-                    selected = state.activeSmartMode == preset,
-                    onClick = { viewModel.applySmartMode(context, preset) },
-                    label = { Text(label) },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = if (preset == SmartModePreset.EXAM_CRUNCH) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer
-                        },
-                        selectedLabelColor = if (preset == SmartModePreset.EXAM_CRUNCH) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        }
-                    )
-                )
-            }
-        }
-
-        if (!permissions.allGranted) {
+            // 20-20-20 Animated Eye Rest Card
             TonalCard(
-                cornerRadius = 18.dp,
-                containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
-                borderColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f),
-                onClick = onOpenPermissions,
+                cornerRadius = 20.dp,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+                borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f),
+                onClick = { eyeBreakSecondsLeft = if (eyeBreakSecondsLeft > 0) 0 else 20 },
                 contentPadding = 14.dp
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
+                    EyeRestIllustration(active = eyeBreakSecondsLeft > 0, sizeDp = 42.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (eyeBreakSecondsLeft > 0) "Look 20 ft away · ${eyeBreakSecondsLeft}s left" else "20-20-20 Eye Break",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            if (eyeBreakSecondsLeft > 0) "Relax your blink & soften your gaze" else "Tap to start a gentle 20-second eye rest",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Pinned Study Note Card
+            TonalCard(
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                onClick = onNavigateToNotes
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        "${permissions.grantedCount}/4 core permissions ready — tap to finish Setup",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    Text("Pinned to Pop-Up", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
-            }
-        }
-
-        // Quick-start Pomodoro
-        TonalCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Spacer(Modifier.height(6.dp))
+                val pinned = state.pinnedNote
+                Text(
+                    pinned?.title ?: "Tap to pin a Study Focus note",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                if (pinned != null && pinned.content.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
                     Text(
-                        if (state.pomodoroState.isRunning) "Focus Active" else "Quick Focus Timer",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        "${state.pomodoroState.formattedTime} · ${state.currentStreakDays}d streak",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = viewModel::togglePomodoro,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    ) {
-                        Icon(
-                            if (state.pomodoroState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (state.pomodoroState.isRunning) "Pause" else "Start")
-                    }
-                    OutlinedButton(onClick = onNavigateToStudy, shape = RoundedCornerShape(14.dp)) {
-                        Text("Open")
-                    }
-                }
-            }
-        }
-
-        // 20-20-20 Animated Eye Rest Card
-        TonalCard(
-            cornerRadius = 20.dp,
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
-            borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f),
-            onClick = { eyeBreakSecondsLeft = if (eyeBreakSecondsLeft > 0) 0 else 20 },
-            contentPadding = 14.dp
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                EyeRestIllustration(active = eyeBreakSecondsLeft > 0, sizeDp = 42.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        if (eyeBreakSecondsLeft > 0) "Look 20 ft away · ${eyeBreakSecondsLeft}s left" else "20-20-20 Eye Break",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        if (eyeBreakSecondsLeft > 0) "Relax your blink & soften your gaze" else "Tap to start a gentle 20-second eye rest",
+                        pinned.content,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-        }
 
-        // Pinned Study Note Card
-        TonalCard(
-            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-            onClick = onNavigateToNotes
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Pinned to Pop-Up", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
-            Spacer(Modifier.height(6.dp))
-            val pinned = state.pinnedNote
-            Text(
-                pinned?.title ?: "Tap to pin a Study Focus note",
-                style = MaterialTheme.typography.titleMedium
-            )
-            if (pinned != null && pinned.content.isNotBlank()) {
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    pinned.content,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        // Today's Next 3 Reminders
-        TonalCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Next Reminders", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "See all",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable { onNavigateToStudy() }
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            if (state.upcomingTasks.isEmpty()) {
-                Text("All caught up for today.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                state.upcomingTasks.forEach { task ->
-                    val dotColor = when (task.priority) {
-                        TaskPriority.HIGH -> MaterialTheme.colorScheme.error
-                        TaskPriority.MEDIUM -> MaterialTheme.colorScheme.tertiary
-                        TaskPriority.LOW -> MaterialTheme.colorScheme.primary
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(dotColor))
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(task.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${task.subject.ifBlank { "Study" }} · ${timeFormatter.format(Date(task.dueAtMillis))}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+            // Today's Next 3 Reminders
+            TonalCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Next Reminders", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "See all",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { onNavigateToStudy() }
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                if (state.upcomingTasks.isEmpty()) {
+                    Text("All caught up for today.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    state.upcomingTasks.forEach { task ->
+                        val dotColor = when (task.priority) {
+                            TaskPriority.HIGH -> MaterialTheme.colorScheme.error
+                            TaskPriority.MEDIUM -> MaterialTheme.colorScheme.tertiary
+                            TaskPriority.LOW -> MaterialTheme.colorScheme.primary
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(dotColor))
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(task.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${task.subject.ifBlank { "Study" }} · ${timeFormatter.format(Date(task.dueAtMillis))}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (task.completedPomodoros > 0 || task.targetPomodoros > 1) {
+                                Text(
+                                    "${task.completedPomodoros}/${task.targetPomodoros}",
+                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumeralStyle),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 
@@ -438,11 +483,28 @@ private fun SplitMetric(label: String, value: String, color: Color) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f, fill = false)
+        ) {
             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
-            Spacer(Modifier.width(7.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge.merge(TabularNumeralStyle).copy(fontSize = 13.sp),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }

@@ -207,14 +207,65 @@ fun GuardScreen(
         // Normal Mode Force-Exit & Screen Health Rules
         item {
             TonalCard {
-                Text("Normal Mode Force-Exit & Health", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Text("Normal Mode Shield & Health", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(10.dp))
+                Text(
+                    "Overlay Backdrop Behind Green Alert Card",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.focusguard.app.core.prefs.OverlayBackdropStyle.entries.forEach { style ->
+                        androidx.compose.material3.FilterChip(
+                            selected = settings.overlayBackdropStyle == style,
+                            onClick = { viewModel.setOverlayBackdropStyle(style) },
+                            label = {
+                                Text(
+                                    text = when (style) {
+                                        com.focusguard.app.core.prefs.OverlayBackdropStyle.RED_STOP_WASH -> "Red Wash"
+                                        com.focusguard.app.core.prefs.OverlayBackdropStyle.CALMING_GREEN_WASH -> "Green Wash"
+                                        com.focusguard.app.core.prefs.OverlayBackdropStyle.DARK_BLUR -> "Dark Blur"
+                                    },
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 HealthToggleRow(
                     icon = Icons.Rounded.TouchApp,
                     title = "Auto Force-Exit (Strict Normal)",
-                    subtitle = if (settings.normalModeAutoForceExit) "5s countdown → auto-exit to FocusGuard" else "Manual 'Force Exit & Study' + 10s snooze wait",
+                    subtitle = if (settings.normalModeAutoForceExit) "5s countdown → auto-exit to FocusGuard" else "Manual 'Close & Study Now' + 10s snooze wait",
                     checked = settings.normalModeAutoForceExit,
                     onCheckedChange = viewModel::setNormalModeAutoForceExit
+                )
+                Spacer(Modifier.height(6.dp))
+                HealthToggleRow(
+                    icon = Icons.Rounded.RemoveRedEye,
+                    title = "10s Red Warning Tint",
+                    subtitle = "Non-blocking border glow before shield drops",
+                    checked = settings.softRedTintWarningEnabled,
+                    onCheckedChange = viewModel::setSoftRedTintWarningEnabled
+                )
+                Spacer(Modifier.height(6.dp))
+                HealthToggleRow(
+                    icon = Icons.Rounded.Headphones,
+                    title = "Auto-Pause Media (Call-Safe)",
+                    subtitle = "Pauses music/reels on shields; never touches calls",
+                    checked = settings.autoPauseMediaEnabled,
+                    onCheckedChange = viewModel::setAutoPauseMediaEnabled
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -228,9 +279,17 @@ fun GuardScreen(
                 )
                 HealthToggleRow(Icons.Rounded.TouchApp, "Study-to-Unlock Mode", "Earn ${settings.studyEarnBreakMinutes}m break per ${settings.studyEarnFocusMinutes}m study", settings.studyToUnlockEnabled, viewModel::setStudyToUnlockEnabled)
                 Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.RemoveRedEye, "20-20-20 Eye Rule", "Remind every 20m active screen time", settings.eyeCareEnabled) {
+                HealthToggleRow(Icons.Rounded.RemoveRedEye, "20-20-20 Eye Rule", "Gentle eye break every 20m", settings.eyeCareEnabled) {
                     viewModel.setEyeCareEnabled(context, it)
                 }
+                Spacer(Modifier.height(6.dp))
+                HealthToggleRow(
+                    icon = Icons.Rounded.RemoveRedEye,
+                    title = "Eye Rest: Tracked Apps & Study Only",
+                    subtitle = if (settings.eyeRestTrackedAppsOnly) "Default — stops spam during normal use" else "All active screen time",
+                    checked = settings.eyeRestTrackedAppsOnly,
+                    onCheckedChange = viewModel::setEyeRestTrackedAppsOnly
+                )
                 Spacer(Modifier.height(6.dp))
                 HealthToggleRow(Icons.Rounded.TouchApp, "Intentional Launch Prompt", "Ask 5m / 10m / 15m on app open", settings.intentionalLaunchEnabled, viewModel::setIntentionalLaunchEnabled)
                 Spacer(Modifier.height(6.dp))

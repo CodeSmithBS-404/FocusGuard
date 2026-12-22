@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.focusguard.app.core.di.AppContainer
 import com.focusguard.app.core.prefs.SmartModePreset
+import com.focusguard.app.data.local.dao.DailyStudySeconds
 import com.focusguard.app.data.local.dao.DailyTypeTotal
 import com.focusguard.app.data.local.entity.EarHealthSummaryEntity
 import com.focusguard.app.data.local.entity.StudyNoteEntity
@@ -17,6 +18,7 @@ import com.focusguard.app.domain.modes.SmartModeHelper
 import com.focusguard.app.domain.monitor.LiveMonitorBridge
 import com.focusguard.app.domain.monitor.LiveMonitorSnapshot
 import com.focusguard.app.domain.timer.PomodoroState
+import com.focusguard.app.service.UsageMonitorService
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -31,6 +33,11 @@ data class WeeklyBarDay(
     val dateKey: String,
     val label: String,
     val distractionMinutes: Int,
+    val studyMinutes: Int
+)
+
+data class HeatmapDay(
+    val dateKey: String,
     val studyMinutes: Int
 )
 
@@ -54,6 +61,8 @@ data class HomeDashboardState(
     val estimatedHoursReclaimed: Float = 0f,
     val currentStreakDays: Int = 0,
     val longestStreakDays: Int = 0,
+    val totalUrgesDefeated: Int = 0,
+    val isServiceRunning: Boolean = false,
     val studyToUnlockEnabled: Boolean = false,
     val earnedBreakSeconds: Long = 0L,
     val activeSmartMode: SmartModePreset = SmartModePreset.NONE,
@@ -62,6 +71,7 @@ data class HomeDashboardState(
     val upcomingTasks: List<StudyTaskEntity> = emptyList(),
     val pinnedNote: StudyNoteEntity? = null,
     val weeklyBars: List<WeeklyBarDay> = emptyList(),
+    val heatmap30Days: List<HeatmapDay> = emptyList(),
     val topDistractionApps: List<TopAppDisplay> = emptyList(),
     val peakDistractionHourLabel: String = "No peak recorded yet",
     val pomodoroState: PomodoroState = PomodoroState()
@@ -81,13 +91,15 @@ private data class TodaySlice(
 
 private data class EarSlice(
     val today: EarHealthSummaryEntity?,
-    val week: List<EarHealthSummaryEntity>
+    val week: List<EarHealthSummaryEntity>,
+    val urgesTotal: Int,
+    val heatmapSessions: List<DailyStudySeconds>
 )
 
 private data class ContentSlice(
     val tasks: List<StudyTaskEntity>,
     val note: StudyNoteEntity?,
-    val roomWeekly: List<DailyTypeTotal>,
+    val roomMonthly: List<DailyTypeTotal>,
     val synced: SyncedUsageSnapshot
 )
 
@@ -104,29 +116,35 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     private val earFlow = combine(
         container.earHealthRepository.observeToday(),
-        container.earHealthRepository.observeLast7Days()
-    ) { today, week -> EarSlice(today, week) }
+        container.earHealthRepository.observeLast7Days(),
+        container.focusSessionRepository.observeTotalUrgesDefeated(),
+        container.focusSessionRepository.observeLast30DaysStudy()
+    ) { today, week, urges, heatmap -> EarSlice(today, week, urges, heatmap) }
 
     private val contentFlow = combine(
         container.studyTaskRepository.observeUpcomingTasks(3),
         container.studyNoteRepository.observePinnedFocusNote(),
-        container.usageLogRepository.observeWeeklyTotals(),
+        container.usageLogRepository.observeLast30DaysTotals(),
         container.usageHistoryRepository.snapshot
-    ) { tasks, note, roomWeekly, synced ->
-        ContentSlice(tasks, note, roomWeekly, synced)
+    ) { tasks, note, roomMonthly, synced ->
+        ContentSlice(tasks, note, roomMonthly, synced)
     }
+
+    private val liveFlow = combine(
+        container.pomodoroTimerManager.state,
+        LiveMonitorBridge.state,
+        UsageMonitorService.isRunning
+    ) { pomo, live, running -> Triple(pomo, live, running) }
 
     val uiState: StateFlow<HomeDashboardState> = combine(
         todayFlow,
         earFlow,
         contentFlow,
-        container.pomodoroTimerManager.state,
-        LiveMonitorBridge.state
-    ) { today, ear, content, pomodoro, live ->
+        liveFlow
+    ) { today, ear, content, (pomodoro, live, serviceRunning) ->
         val settings = today.settings
         val history = content.synced.history
 
-        // Prefer real Android UsageEvents history, falling back to max with Room logs (supports sample data too)
         val recSec = maxOf(history.todayDistractionSeconds, today.distractionSecRoom)
         val screenSec = maxOf(history.todayTotalScreenSeconds, today.screenSecRoom, recSec + today.studySecRoom)
         val recMin = (recSec / 60L).toInt()
@@ -152,7 +170,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             else -> "Needs Pause"
         }
 
-        val bars = buildWeeklyBars(content.roomWeekly, content.synced)
+        val bars = buildWeeklyBars(content.roomMonthly, content.synced)
+        val heatmap = build30DayHeatmap(content.roomMonthly, ear.heatmapSessions)
         val weeklyBudgetTotal = settings.dailyRecreationalBudgetMinutes * 7
         val weeklyDistTotal = bars.sumOf { it.distractionMinutes }
         val reclaimedHours = ((weeklyBudgetTotal - weeklyDistTotal).coerceAtLeast(0)) / 60f
@@ -174,6 +193,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val safeWeekMin = (ear.week.sumOf { it.safeSeconds } / 60L).toInt()
         val cautionWeekMin = (ear.week.sumOf { it.cautionSeconds } / 60L).toInt()
         val dangerWeekMin = (ear.week.sumOf { it.dangerSeconds } / 60L).toInt()
+        val urgesTotal = maxOf(settings.totalUrgesDefeated, ear.urgesTotal)
 
         HomeDashboardState(
             screenHealthScore = screenScore,
@@ -190,6 +210,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             estimatedHoursReclaimed = reclaimedHours,
             currentStreakDays = settings.currentStudyStreakDays,
             longestStreakDays = settings.longestStudyStreakDays,
+            totalUrgesDefeated = urgesTotal,
+            isServiceRunning = serviceRunning,
             studyToUnlockEnabled = settings.studyToUnlockEnabled,
             earnedBreakSeconds = settings.earnedBreakSeconds,
             activeSmartMode = settings.activeSmartMode,
@@ -198,6 +220,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             upcomingTasks = content.tasks,
             pinnedNote = content.note,
             weeklyBars = bars,
+            heatmap30Days = heatmap,
             topDistractionApps = topApps,
             peakDistractionHourLabel = peakHourLabel,
             pomodoroState = pomodoro
@@ -264,6 +287,22 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 distractionMinutes = (distSec / 60L).toInt(),
                 studyMinutes = (studySec / 60L).toInt()
             )
+        }
+    }
+
+    private fun build30DayHeatmap(
+        roomTotals: List<DailyTypeTotal>,
+        sessionTotals: List<DailyStudySeconds>
+    ): List<HeatmapDay> {
+        val fmt = DateTimeFormatter.ISO_LOCAL_DATE
+        val logStudy = roomTotals.filter { it.logType == UsageLogType.STUDY }
+            .associate { it.dateKey to it.totalSeconds }
+        val sessStudy = sessionTotals.associate { it.dateKey to it.totalSeconds }
+        val today = LocalDate.now()
+        return (29 downTo 0).map { daysAgo ->
+            val key = today.minusDays(daysAgo.toLong()).format(fmt)
+            val sec = maxOf(logStudy[key] ?: 0L, sessStudy[key] ?: 0L)
+            HeatmapDay(dateKey = key, studyMinutes = (sec / 60L).toInt())
         }
     }
 

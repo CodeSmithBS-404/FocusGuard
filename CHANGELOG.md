@@ -6,6 +6,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [3.1.0] - 2026-12-22
+
+### Added
+- **Color System Split (Crimson Main App UI + Strictly GREEN Alert Pop-Ups):**
+  - Switched the main app UI (Home, Study, Notes, Guard, Insights, Settings, Widget, and Adaptive Launcher Icon + PNG fallbacks) to a refined **Crimson / Ruby Red Dark Theme** (`#0D090A` background, `#1C1215` cards, `#3A1F26` borders, `#FF4554` / `#E53935` accents) with an optional Theme Accent selector in Settings (*Crimson Red* default).
+  - Enforced a **strictly calming Emerald / Forest Green theme** (`#0D261B` / `#123524` surface, `#2ECC71` border, `#F0FDF4` text, `#22C55E` action button with `#052E16` text, `#4ADE80` breathing ring) on **ALL alert pop-up windows**, floating nudge pills, Task Due pop-ups, 20-20-20 Eye Rest modals, Headphone alerts, and Doomscroll interventions.
+  - Added 1-tap **Backdrop Style** selector in Guard (*Red Stop Wash* default `rgba(165, 10, 20, 0.90)` / *Calming Green Wash* / *Dark Blur*) plus an optional 10-second non-blocking red warning tint before the full shield drops.
+- **Full Pomodoro Technique Engine (Zero Drift):**
+  - Complete **Focus → Short Break → Focus → ... → Long Break** state machine with configurable rounds (default `4`), phase pills (`Focus 2/4`, `Short Break`, `Long Break`), and independent *Auto-start Breaks* / *Auto-start Next Focus* toggles.
+  - **Manual Time Setup** dialog (from `Custom` chip or Tune icon) with `- / +` steppers, quick chips, direct numeric keyboard entry, strict min/max validation (`Focus 1–180m`, `Short Break 1–60m`, `Long Break 5–90m`, `Rounds 2–8`), and **Save/Delete named custom presets** in Room DB.
+  - Drift-free background countdown using `SystemClock.elapsedRealtime()` end-timestamps synced by `UsageMonitorService`, plus live ongoing **Pomodoro Notification** with working **Pause / Resume**, **+5 Min**, and **Skip** actions.
+- **High-Impact Productivity Features:**
+  - **Task-Linked Pomodoro** selector pill that auto-increments `completedPomodoros` on the linked task (`2/4 sessions`).
+  - **+5 Min Flow Extension** button, **Smart Lock & Audio Sync** (auto-relax or keep breaks locked), **Urges Defeated** counter, opt-in **Focus DND** (`ACCESS_NOTIFICATION_POLICY`, calls still ring), 1-tap **Post-Session Micro-Reflection** (*Deep / Good / Distracted*), and **30-Day Study Consistency Heatmap** in Insights.
+- **Call-Safe Media Auto-Pause:** Pauses Spotify/YouTube/Reels via `AUDIOFOCUS_GAIN_TRANSIENT` (`USAGE_MEDIA`), strictly aborting and releasing focus whenever `audioManager.mode` is `MODE_IN_CALL`, `MODE_IN_COMMUNICATION`, `MODE_RINGTONE`, or `MODE_CALL_SCREENING` (or voice-comm playback configs are active), plus `OnModeChangedListener` on API 31+ and a **"Test Red Screen + Media Pause (5s delay)"** diagnostic button.
+- **Room Database v3 (`MIGRATION_2_3`):** Safe in-place migration adding `targetPomodoros`/`completedPomodoros` to `study_tasks`, plus `pomodoro_presets` and `focus_sessions` tables (zero data loss on upgrade).
+
+### Fixed
+- **Home Health Score Card:** Fixed `73/100` and `53/75m` wrapping onto two lines using a balanced `118.dp` ring, `Modifier.weight(1f)` right column, `maxLines = 1`, `softWrap = false`, and tabular numerals (`tnum`).
+- **Status Bar Overlap on Scroll:** Added `WindowInsets.safeDrawing`, `clipToBounds()`, and opaque pinned top headers across screens so scrolling cards never bleed under the clock/battery status bar.
+- **Header & Quick Focus Polish:** Replaced redundant subtitle with `"Guard Active · 22,509 events synced"` (comma-formatted) and kept `"Quick Focus"` cleanly on one line.
+- **Study Hub Controls & Scroll:** Fixed Skip icon size to `24.dp` matching Reset and ensured **Offline Focus Soundscape** scrolls cleanly with bottom padding.
+- **App-Specific Notifications Only:** Scoped `EyeCareWorker` and `UsageMonitorService` alerts strictly to tracked distraction apps (ignoring launchers, SystemUI, Settings, dialer, and FocusGuard itself), added *"Eye Rest: Tracked Apps & Study Only"* toggle (default on), and auto-dismissed overlays the instant the user leaves a distraction app.
+
+---
+
 ## [3.0.0] - 2026-12-22
 
 ### Added

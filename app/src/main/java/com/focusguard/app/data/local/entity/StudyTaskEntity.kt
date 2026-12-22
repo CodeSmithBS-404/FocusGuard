@@ -21,5 +21,7 @@ data class StudyTaskEntity(
     val priority: TaskPriority = TaskPriority.MEDIUM,
     val recurrence: TaskRecurrence = TaskRecurrence.ONCE,
     val isCompleted: Boolean = false,
-    val createdAtMillis: Long = System.currentTimeMillis()
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val targetPomodoros: Int = 1,
+    val completedPomodoros: Int = 0
 )

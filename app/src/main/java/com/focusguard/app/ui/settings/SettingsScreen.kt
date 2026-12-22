@@ -104,14 +104,14 @@ fun SettingsScreen(
             }
         }
 
-        // Appearance (Dark-First + Clean Light Mode toggle)
+        // Appearance (Crimson Dark-First + Optional Accent & Light Mode)
         TonalCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Icon(
                         imageVector = if (settings.darkThemeEnabled) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
                         contentDescription = null,
@@ -119,9 +119,9 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text("Dark Mode (Obsidian)", style = MaterialTheme.typography.titleMedium)
+                        Text("Dark Mode (${settings.themeAccent.label})", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            if (settings.darkThemeEnabled) "Calm Expressive dark theme" else "Clean daylight light theme",
+                            if (settings.darkThemeEnabled) "Main app UI · Pop-ups stay calming Green" else "Clean daylight light theme",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -133,6 +133,29 @@ fun SettingsScreen(
                         scope.launch { container.preferencesRepository.setDarkThemeEnabled(enabled) }
                     }
                 )
+            }
+            if (settings.darkThemeEnabled) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.focusguard.app.core.prefs.ThemeAccent.entries.forEach { accent ->
+                        androidx.compose.material3.FilterChip(
+                            selected = settings.themeAccent == accent,
+                            onClick = { scope.launch { container.preferencesRepository.setThemeAccent(accent) } },
+                            label = {
+                                Text(
+                                    text = accent.label.substringBefore(' '),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
 
@@ -146,6 +169,7 @@ fun SettingsScreen(
             syncedEventCount = synced.history.syncedEventCount,
             extremeModeActive = extremeActive,
             normalAutoForceExit = settings.normalModeAutoForceExit,
+            overlayBackdropStyle = settings.overlayBackdropStyle,
             onRestartService = {
                 UsageMonitorService.stop(context)
                 UsageMonitorService.start(context)

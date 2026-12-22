@@ -414,6 +414,48 @@ fun HomeScreen(
                 onOpenStudy = onNavigateToStudy
             )
 
+            // 60-Second Urge Surfing Panic Reset (4-7-8 breathing + pinned micro-action)
+            TonalCard(
+                cornerRadius = 18.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                onClick = {
+                    val micro = state.pinnedNote?.checklist?.firstOrNull { !it.isChecked }?.text
+                        ?: state.pinnedNote?.title
+                        ?: "Open your notes & complete one tiny sentence"
+                    container.overlayManager.showUrgeSurfingOverlay(
+                        pinnedMicroAction = micro,
+                        onCompleted = { container.pomodoroTimerManager.recordUrgeDefeated() }
+                    )
+                },
+                contentPadding = 14.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Surf an Urge · 60s Reset", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "4-7-8 breathing to outlast a craving spike",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("Start", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
             // 20-20-20 Animated Eye Rest Card
             TonalCard(
                 cornerRadius = 20.dp,

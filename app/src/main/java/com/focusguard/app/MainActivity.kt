@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
 
             val loadedSettings = settings
             val surfaceMode = loadedSettings?.surfaceMode ?: com.focusguard.app.core.prefs.SurfaceMode.DARK
-            val accent = loadedSettings?.themeAccent ?: com.focusguard.app.core.prefs.ThemeAccent.GLACIER_COBALT
+            val accent = loadedSettings?.themeAccent ?: com.focusguard.app.core.prefs.ThemeAccent.OBSIDIAN_ICE_BLUE
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val darkTheme = when (surfaceMode) {
                 com.focusguard.app.core.prefs.SurfaceMode.FOLLOW_SYSTEM -> systemDark
@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
                 val bar = when {
                     !darkTheme -> Color(0xFFF5F6F8)
                     surfaceMode == com.focusguard.app.core.prefs.SurfaceMode.AMOLED_BLACK -> Color(0xFF000000)
-                    else -> Color(0xFF0B0C0F)
+                    else -> Color(0xFF0A0B0E)
                 }.toArgb()
                 enableEdgeToEdge(
                     statusBarStyle = if (darkTheme) SystemBarStyle.dark(bar) else SystemBarStyle.light(bar, bar),
@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         val container = (application as FocusGuardApplication).container
+        container.overlayManager.notifyMainActivityResumed()
         container.headphoneMonitor.start()
         container.headphoneMonitor.refreshState(enforceVolumeRules = false)
         lifecycleScope.launch {
@@ -121,9 +122,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        val dest = intent?.getStringExtra(NotificationHelper.EXTRA_NAV_DESTINATION)
-        if (!dest.isNullOrBlank()) {
-            pendingDestination.value = dest
+        val openTab = intent?.getStringExtra(EXTRA_OPEN_TAB)
+        val navDest = intent?.getStringExtra(NotificationHelper.EXTRA_NAV_DESTINATION)
+        val autoStart = intent?.getBooleanExtra(EXTRA_AUTO_START_POMODORO, false) ?: false
+        val resolved = when {
+            autoStart -> "study_start"
+            !openTab.isNullOrBlank() -> openTab
+            !navDest.isNullOrBlank() -> navDest
+            else -> null
         }
+        if (!resolved.isNullOrBlank()) {
+            pendingDestination.value = resolved
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_TAB = "extra_open_tab"
+        const val EXTRA_AUTO_START_POMODORO = "extra_auto_start_pomodoro"
+        const val EXTRA_OPEN_EYE_REST = "extra_open_eye_rest"
     }
 }

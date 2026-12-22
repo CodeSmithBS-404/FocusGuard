@@ -213,19 +213,24 @@ class GuardViewModel(
         softMinutes: Int,
         hardMinutes: Int,
         dailyCapMinutes: Int,
-        cooldownMinutes: Int
+        cooldownMinutes: Int,
+        reentryCooldownMinutes: Int = app.reentryCooldownMinutes,
+        closeBehavior: String = app.closeBehavior
     ) {
         val safeSoft = softMinutes.coerceIn(1, 120)
         val safeHard = hardMinutes.coerceAtLeast(safeSoft).coerceIn(1, 180)
         val safeDaily = dailyCapMinutes.coerceAtLeast(safeHard).coerceIn(5, 360)
         val safeCooldown = cooldownMinutes.coerceIn(1, 30)
+        val safeReentry = reentryCooldownMinutes.coerceIn(2, 30)
         viewModelScope.launch {
             container.appLimitRepository.upsertAppLimit(
                 app.copy(
                     softLimitMinutes = safeSoft,
                     hardLimitMinutes = safeHard,
                     dailyCapMinutes = safeDaily,
-                    cooldownMinutes = safeCooldown
+                    cooldownMinutes = safeCooldown,
+                    reentryCooldownMinutes = safeReentry,
+                    closeBehavior = closeBehavior
                 )
             )
         }
@@ -259,11 +264,66 @@ class GuardViewModel(
     }
 
     fun setSafeVolumeCapPercent(percent: Int) {
-        viewModelScope.launch { container.preferencesRepository.setSafeVolumeCapPercent(percent) }
+        viewModelScope.launch {
+            container.preferencesRepository.setSafeVolumeCapPercent(percent)
+            container.headphoneMonitor.updateRules(
+                autoSafeVolume = uiState.value.settings.autoSafeVolumeEnabled,
+                safeCapPercent = percent,
+                strictVolumeLock = uiState.value.settings.strictVolumeLockEnabled,
+                capSpeaker = uiState.value.settings.applyCapToSpeaker
+            )
+        }
     }
 
     fun setAutoSafeVolumeEnabled(enabled: Boolean) {
-        viewModelScope.launch { container.preferencesRepository.setAutoSafeVolumeEnabled(enabled) }
+        viewModelScope.launch {
+            container.preferencesRepository.setAutoSafeVolumeEnabled(enabled)
+            container.headphoneMonitor.updateRules(
+                autoSafeVolume = enabled,
+                safeCapPercent = uiState.value.settings.safeVolumeCapPercent,
+                strictVolumeLock = uiState.value.settings.strictVolumeLockEnabled,
+                capSpeaker = uiState.value.settings.applyCapToSpeaker
+            )
+        }
+    }
+
+    fun setStrictVolumeLockEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setStrictVolumeLockEnabled(enabled)
+            container.headphoneMonitor.updateRules(
+                autoSafeVolume = uiState.value.settings.autoSafeVolumeEnabled,
+                safeCapPercent = uiState.value.settings.safeVolumeCapPercent,
+                strictVolumeLock = enabled,
+                capSpeaker = uiState.value.settings.applyCapToSpeaker
+            )
+        }
+    }
+
+    fun setApplyCapToSpeaker(enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setApplyCapToSpeaker(enabled)
+            container.headphoneMonitor.updateRules(
+                autoSafeVolume = uiState.value.settings.autoSafeVolumeEnabled,
+                safeCapPercent = uiState.value.settings.safeVolumeCapPercent,
+                strictVolumeLock = uiState.value.settings.strictVolumeLockEnabled,
+                capSpeaker = enabled
+            )
+        }
+    }
+
+    fun setReentryCooldownMinutes(minutes: Int) {
+        viewModelScope.launch { container.preferencesRepository.setReentryCooldownMinutes(minutes) }
+    }
+
+    fun setFlashRecallEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setFlashRecallEnabled(enabled) }
+    }
+
+    fun setDailyDigest(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setDailyDigest(enabled)
+            if (enabled) HealthWorkScheduler.scheduleAll(context) else HealthWorkScheduler.cancelDailyDigest(context)
+        }
     }
 
     fun setExtremeEarGuardEnabled(enabled: Boolean) {

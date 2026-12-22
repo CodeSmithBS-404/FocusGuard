@@ -2,7 +2,7 @@
 
 > A calm, 100% offline Android anti-doomscrolling, doctor-backed screen & ear health, and study companion app.
 
-![Version](https://img.shields.io/badge/version-3.3.0-6DA8F5?style=flat-square)
+![Version](https://img.shields.io/badge/version-3.4.0-72B0FF?style=flat-square)
 ![Platform](https://img.shields.io/badge/Android-API%2026--35-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.20-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square)
@@ -61,6 +61,6 @@ FocusGuard protects you from mindless scrolling on social apps (Instagram, YouTu
 
 ## Download, Install & Releases
 
-- **Latest Release (R8-Optimized Signed Release APK):** [GitHub Releases](https://github.com/CodeSmithBS-404/FocusGuard/releases) → download `FocusGuard-v3.3.0-b7.apk`
+- **Latest Release (R8-Optimized Signed Release APK):** [GitHub Releases](https://github.com/CodeSmithBS-404/FocusGuard/releases) → download `FocusGuard-v3.4.0-b8.apk`
 - **CI Builds (7-day artifacts):** [GitHub Actions](https://github.com/CodeSmithBS-404/FocusGuard/actions) — runs unit tests + Android Lint + R8 `assembleRelease` and prints the SHA-256 signing fingerprint on every build.
 - **Versioning:** Centralized in [`version.properties`](version.properties) (`MAJOR.MINOR.PATCH` + strictly increasing `VERSION_CODE`). Pushing a `v*` tag auto-publishes a GitHub Release with notes from [`CHANGELOG.md`](CHANGELOG.md).

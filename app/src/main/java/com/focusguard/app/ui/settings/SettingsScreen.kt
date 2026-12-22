@@ -214,12 +214,39 @@ fun SettingsScreen(
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Theme Studio: 10 Surgical Accent Palettes + 4 Surface Modes
+            // OEM Battery Optimization Guidance Banner
+            TonalCard(
+                cornerRadius = 18.dp,
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f),
+                borderColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f),
+                contentPadding = 14.dp
+            ) {
+                Text(
+                    "Background Battery Tip",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "Choose \"Allow background activity\" (or Unrestricted) instead of Smart Mode so volume capping and overlays stay instant.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { PermissionHelper.launchSafely(context, PermissionHelper.appInfoIntent(context)) },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Open App Battery Usage", maxLines = 1)
+                }
+            }
+
+            // Theme Studio: 12 Curated 92/8 Accent Palettes + 4 Surface Modes
             TonalCard {
-                Text("Theme Studio · 10 Palettes", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Text("Theme Studio · 12 Palettes", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "90/10 neutral canvas with surgical accents. Over-app pop-ups stay dark glass with calming Emerald accent.",
+                    "92% neutral canvas, 8% refined accent. Over-app sheets stay frosted dark glass with calm Emerald accent.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

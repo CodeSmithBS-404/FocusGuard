@@ -10,6 +10,7 @@ object HealthWorkScheduler {
 
     private const val WORK_EYE_CARE = "focusguard_eye_care_20_20_20"
     private const val WORK_BEDTIME = "focusguard_bedtime_wind_down"
+    private const val WORK_DAILY_DIGEST = "focusguard_daily_digest"
 
     fun scheduleAll(context: Context) {
         val wm = WorkManager.getInstance(context)
@@ -29,6 +30,14 @@ object HealthWorkScheduler {
             ExistingPeriodicWorkPolicy.KEEP,
             bedtimeRequest
         )
+
+        val digestRequest = PeriodicWorkRequestBuilder<DailyDigestWorker>(30, TimeUnit.MINUTES)
+            .build()
+        wm.enqueueUniquePeriodicWork(
+            WORK_DAILY_DIGEST,
+            ExistingPeriodicWorkPolicy.KEEP,
+            digestRequest
+        )
     }
 
     fun cancelEyeCare(context: Context) {
@@ -37,5 +46,9 @@ object HealthWorkScheduler {
 
     fun cancelBedtime(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(WORK_BEDTIME)
+    }
+
+    fun cancelDailyDigest(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(WORK_DAILY_DIGEST)
     }
 }

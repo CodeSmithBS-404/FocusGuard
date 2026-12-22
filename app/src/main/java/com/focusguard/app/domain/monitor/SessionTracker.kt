@@ -7,6 +7,7 @@ data class AppSessionState(
     val softNudgeShown: Boolean = false,
     val hardInterventionShown: Boolean = false,
     val snoozedUntilMillis: Long = 0L,
+    val reentryLockedUntilMillis: Long = 0L,
     val intendedLimitSeconds: Long? = null,
     val launchPromptShown: Boolean = false
 )
@@ -19,6 +20,10 @@ sealed interface MonitorAction {
         val packageName: String,
         val elapsedMinutes: Int,
         val dailyCapReached: Boolean
+    ) : MonitorAction
+    data class ShowReentryBlocked(
+        val packageName: String,
+        val remainingSeconds: Long
     ) : MonitorAction
 }
 
@@ -57,6 +62,31 @@ class SessionTracker {
         return false
     }
 
+    /**
+     * Activates Bounce-Back Re-Entry Cooldown right when the user exits a distraction app
+     * via an intervention pop-up (or Auto-Exit) so impulsive re-opens from Recents are kicked out.
+     */
+    fun activateReentryCooldown(
+        packageName: String,
+        durationMinutes: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val lockUntil = nowMillis + durationMinutes.coerceIn(1, 60) * 60_000L
+        val current = sessions[packageName] ?: AppSessionState(packageName, lastSeenMillis = nowMillis)
+        sessions[packageName] = current.copy(
+            reentryLockedUntilMillis = lockUntil,
+            lastSeenMillis = nowMillis,
+            hardInterventionShown = false,
+            softNudgeShown = false,
+            elapsedSeconds = 0L
+        )
+    }
+
+    fun getReentryRemainingSeconds(packageName: String, nowMillis: Long = System.currentTimeMillis()): Long {
+        val until = sessions[packageName]?.reentryLockedUntilMillis ?: 0L
+        return ((until - nowMillis) / 1000L).coerceAtLeast(0L)
+    }
+
     fun onDistractionForeground(
         packageName: String,
         nowMillis: Long,
@@ -68,8 +98,16 @@ class SessionTracker {
         cooldownMinutes: Int,
         intentionalLaunchEnabled: Boolean
     ): MonitorAction {
-        val cooldownMillis = cooldownMinutes.coerceAtLeast(1) * 60_000L
         val existing = sessions[packageName]
+
+        // Priority 0: Bounce-Back Re-Entry Cooldown Lock!
+        if (existing != null && nowMillis < existing.reentryLockedUntilMillis) {
+            val remSec = ((existing.reentryLockedUntilMillis - nowMillis) / 1000L).coerceAtLeast(1L)
+            sessions[packageName] = existing.copy(lastSeenMillis = nowMillis)
+            return MonitorAction.ShowReentryBlocked(packageName, remSec)
+        }
+
+        val cooldownMillis = cooldownMinutes.coerceAtLeast(1) * 60_000L
         val isNewSession = existing == null || (nowMillis - existing.lastSeenMillis) > cooldownMillis
 
         val state = if (isNewSession) {
@@ -81,7 +119,8 @@ class SessionTracker {
         } else {
             existing!!.copy(
                 elapsedSeconds = existing.elapsedSeconds + deltaSeconds.coerceAtLeast(0L),
-                lastSeenMillis = nowMillis
+                lastSeenMillis = nowMillis,
+                reentryLockedUntilMillis = 0L
             )
         }
         sessions[packageName] = state
@@ -137,6 +176,7 @@ class SessionTracker {
         val current = sessions[packageName] ?: AppSessionState(packageName, lastSeenMillis = nowMillis)
         sessions[packageName] = current.copy(
             snoozedUntilMillis = nowMillis + durationMinutes * 60_000L,
+            reentryLockedUntilMillis = 0L,
             hardInterventionShown = false
         )
     }
@@ -154,10 +194,24 @@ class SessionTracker {
         sessions.remove(packageName)
     }
 
+    /**
+     * Resets all in-memory per-app session timers, hard/soft flags, snoozes, and cooldowns
+     * when local calendar date rolls over at 00:00 (or time/timezone changes).
+     */
+    fun resetAllDailyState() {
+        sessions.clear()
+        continuousScreenOnSeconds = 0L
+        lastEyeReminderSeconds = 0L
+        screenOffSinceMillis = null
+    }
+
     fun pruneExpired(nowMillis: Long, defaultCooldownMinutes: Int = 3) {
         val maxIdle = defaultCooldownMinutes.coerceAtLeast(1) * 60_000L
         sessions.entries.removeAll { (_, st) ->
-            st.lastSeenMillis > 0L && (nowMillis - st.lastSeenMillis) > maxIdle && nowMillis >= st.snoozedUntilMillis
+            st.lastSeenMillis > 0L &&
+                (nowMillis - st.lastSeenMillis) > maxIdle &&
+                nowMillis >= st.snoozedUntilMillis &&
+                nowMillis >= st.reentryLockedUntilMillis
         }
     }
 }

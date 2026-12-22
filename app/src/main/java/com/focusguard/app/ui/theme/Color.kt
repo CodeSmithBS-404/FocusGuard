@@ -2,30 +2,30 @@ package com.focusguard.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// 90/10 Neutral-Canvas Design System (Dark Mode — Zero Muddy Tints)
-val NeutralBg = Color(0xFF0B0C0F)
-val NeutralSurfaceLowest = Color(0xFF07080A)
-val NeutralSurfaceLow = Color(0xFF101216)
-val NeutralCard = Color(0xFF14161B)
-val NeutralCardHigh = Color(0xFF1D2028)
-val NeutralCardHighest = Color(0xFF262A34)
-val NeutralOutline = Color(0xFF262A34)
-val NeutralOutlineStrong = Color(0xFF343A47)
+// 92/8 Neutral-Canvas Layered Tonal Surfaces (Dark Mode — Linear / Things 3 / Apple Health)
+val NeutralBg = Color(0xFF0A0B0E)
+val NeutralSurfaceLowest = Color(0xFF060709)
+val NeutralSurfaceLow = Color(0xFF0F1116)
+val NeutralCard = Color(0xFF13151B)
+val NeutralCardHigh = Color(0xFF1C1F28)
+val NeutralCardHighest = Color(0xFF252936)
+val NeutralOutline = Color(0xFF232732)
+val NeutralOutlineHairline = Color(0x18FFFFFF)
 
-// Pure Crisp Neutral Text Hierarchy (Dark)
+// Crisp Neutral Text Hierarchy (Dark)
 val TextPrimaryDark = Color(0xFFF5F7FA)
 val TextSecondaryDark = Color(0xFF9AA2B1)
-val TextMutedDark = Color(0xFF6A7282)
+val TextMutedDark = Color(0xFF6B7384)
 
 // Semantic Warnings / Errors (Restrained)
 val SoftAmberWarning = Color(0xFFF0B45A)
 val SoftAmberOn = Color(0xFF2E1E06)
-val SoftAmberContainer = Color(0xFF2B2214)
+val SoftAmberContainer = Color(0xFF292115)
 val SoftAmberOnContainer = Color(0xFFFBE3BA)
 
 val MutedError = Color(0xFFE07A70)
 val MutedOnError = Color(0xFF35110E)
-val MutedErrorContainer = Color(0xFF321B1A)
+val MutedErrorContainer = Color(0xFF301B1B)
 val MutedOnErrorContainer = Color(0xFFFAD8D4)
 
 // Crisp Neutral Light Mode Surfaces
@@ -35,80 +35,84 @@ val LightCard = Color(0xFFFFFFFF)
 val LightCardLow = Color(0xFFF0F2F5)
 val LightCardHigh = Color(0xFFEAEDF2)
 val LightCardHighest = Color(0xFFDFE3EA)
-val LightOutline = Color(0xFFDCE0E8)
+val LightOutline = Color(0xFFE1E5EC)
 val TextPrimaryLight = Color(0xFF111318)
 val TextSecondaryLight = Color(0xFF565E6D)
 
-// 10 Curated Surgical Accent Palettes (darkAccent / lightAccent / secondary)
-// 1. Glacier Silver & Cobalt (Default)
-val GlacierPrimary = Color(0xFF6DA8F5)
-val GlacierOnPrimary = Color(0xFF071B36)
-val GlacierContainer = Color(0xFF18263A)
-val GlacierOnContainer = Color(0xFFD4E6FD)
-val GlacierSecondary = Color(0xFFBFC8D6)
+// 12 Curated 92/8 Accent Palettes (dark primary / onPrimary / container / onContainer / secondary / light primary)
+// 1. Obsidian & Ice Blue (Default)
+val IceBluePrimary = Color(0xFF72B0FF)
+val IceBlueOnPrimary = Color(0xFF061B36)
+val IceBlueContainer = Color(0xFF17263B)
+val IceBlueOnContainer = Color(0xFFD6E8FF)
+val IceBlueSecondary = Color(0xFFBFC9D9)
 
-// 2. Midnight Indigo
-val IndigoPrimary = Color(0xFF8C92FF)
+// 2. Nordic Slate & Mist
+val NordicPrimary = Color(0xFF73B9C9)
+val NordicOnPrimary = Color(0xFF052128)
+val NordicContainer = Color(0xFF16292E)
+val NordicOnContainer = Color(0xFFCDEBF2)
+val NordicSecondary = Color(0xFFA9BAC4)
+
+// 3. Warm Espresso & Honey
+val HoneyPrimary = Color(0xFFF0B865)
+val HoneyOnPrimary = Color(0xFF2E1E04)
+val HoneyContainer = Color(0xFF2E2416)
+val HoneyOnContainer = Color(0xFFFBE4C0)
+val HoneySecondary = Color(0xFFD4C5B0)
+
+// 4. Eucalyptus & Stone
+val EucalyptusPrimary = Color(0xFF73B895)
+val EucalyptusOnPrimary = Color(0xFF072315)
+val EucalyptusContainer = Color(0xFF172920)
+val EucalyptusOnContainer = Color(0xFFC9ECD9)
+val EucalyptusSecondary = Color(0xFFC4C2BA)
+
+// 5. Graphite & Pure White
+val GraphitePrimary = Color(0xFFF2F4F7)
+val GraphiteOnPrimary = Color(0xFF101216)
+val GraphiteContainer = Color(0xFF252933)
+val GraphiteOnContainer = Color(0xFFF5F7FA)
+val GraphiteSecondary = Color(0xFFA3AAB7)
+
+// 6. Midnight Indigo
+val IndigoPrimary = Color(0xFF9399FF)
 val IndigoOnPrimary = Color(0xFF111442)
-val IndigoContainer = Color(0xFF1F2242)
-val IndigoOnContainer = Color(0xFFDCDEFF)
-val IndigoSecondary = Color(0xFFB4B9E8)
+val IndigoContainer = Color(0xFF1F2240)
+val IndigoOnContainer = Color(0xFFDFE1FF)
+val IndigoSecondary = Color(0xFFB8BCE6)
 
-// 3. Warm Amber & Sand
-val AmberPrimary = Color(0xFFF0B35E)
-val AmberOnPrimary = Color(0xFF301E03)
-val AmberContainer = Color(0xFF302517)
-val AmberOnContainer = Color(0xFFFBE3BE)
-val AmberSecondary = Color(0xFFD8C6AE)
+// 7. Terracotta & Oat
+val TerracottaPrimary = Color(0xFFE58C71)
+val TerracottaOnPrimary = Color(0xFF33150B)
+val TerracottaContainer = Color(0xFF2F1F1B)
+val TerracottaOnContainer = Color(0xFFFADBD2)
+val TerracottaSecondary = Color(0xFFE0C8B6)
 
-// 4. Oceanic Teal
-val TealPrimary = Color(0xFF4CC2C0)
-val TealOnPrimary = Color(0xFF042626)
-val TealContainer = Color(0xFF142B2C)
-val TealOnContainer = Color(0xFFC5EFEF)
-val TealSecondary = Color(0xFF9ACBD0)
+// 8. Dusk Violet
+val VioletPrimary = Color(0xFFB592F2)
+val VioletOnPrimary = Color(0xFF231144)
+val VioletContainer = Color(0xFF261F38)
+val VioletOnContainer = Color(0xFFE9DEFD)
+val VioletSecondary = Color(0xFFCBC0D9)
 
-// 5. Botanical Sage (Accent ONLY — Neutral Dark Canvas)
-val SagePrimary = Color(0xFF72BA94)
-val SageOnPrimary = Color(0xFF082416)
-val SageContainer = Color(0xFF182921)
-val SageOnContainer = Color(0xFFC7EBD7)
-val SageSecondary = Color(0xFFC9C4B8)
+// 9. Deep Ocean & Cyan
+val OceanPrimary = Color(0xFF47C7C4)
+val OceanOnPrimary = Color(0xFF042626)
+val OceanContainer = Color(0xFF132A2B)
+val OceanOnContainer = Color(0xFFC6F2F0)
+val OceanSecondary = Color(0xFF96CCD0)
 
-// 6. Sunset Coral
-val CoralPrimary = Color(0xFFEB8B6E)
-val CoralOnPrimary = Color(0xFF33140A)
-val CoralContainer = Color(0xFF301E1A)
-val CoralOnContainer = Color(0xFFFAD8CE)
-val CoralSecondary = Color(0xFFE5C1AE)
-
-// 7. Amethyst Dusk
-val AmethystPrimary = Color(0xFFB08DF2)
-val AmethystOnPrimary = Color(0xFF231144)
-val AmethystContainer = Color(0xFF271F3A)
-val AmethystOnContainer = Color(0xFFE7DAFD)
-val AmethystSecondary = Color(0xFFC9BDD8)
-
-// 8. Monochrome Minimal (Leica / Nothing-inspired)
-val MonoPrimary = Color(0xFFF0F2F5)
-val MonoOnPrimary = Color(0xFF101216)
-val MonoContainer = Color(0xFF262A34)
-val MonoOnContainer = Color(0xFFF5F7FA)
-val MonoSecondary = Color(0xFFA2AAB8)
-
-// 9. Rose Champagne
-val RosePrimary = Color(0xFFE29FB0)
+// 10. Champagne & Rose
+val RosePrimary = Color(0xFFE3A2B3)
 val RoseOnPrimary = Color(0xFF33141E)
 val RoseContainer = Color(0xFF2E1F25)
-val RoseOnContainer = Color(0xFFF9DCE3)
-val RoseSecondary = Color(0xFFDBCCA9)
+val RoseOnContainer = Color(0xFFFADEE5)
+val RoseSecondary = Color(0xFFDACBA8)
 
-// Over-App Pop-Up Glass Tokens (Neutral Dark Glass + Emerald Accent)
-val AlertGlassSurface = Color(0xFF101513)
-val AlertGlassInner = Color(0xFF161E1A)
-val AlertGreenBorder = Color(0xFF2ECC71)
-val AlertGreenText = Color(0xFFF0FDF4)
-val AlertGreenTextMuted = Color(0xFFA7F3D0)
-val AlertGreenButton = Color(0xFF22C55E)
-val AlertGreenOnButton = Color(0xFF052E16)
-val AlertGreenRing = Color(0xFF4ADE80)
+// 11. Matcha & Cream
+val MatchaPrimary = Color(0xFFA2C47E)
+val MatchaOnPrimary = Color(0xFF19260A)
+val MatchaContainer = Color(0xFF212B1A)
+val MatchaOnContainer = Color(0xFFDDECC9)
+val MatchaSecondary = Color(0xFFD7D2BE)

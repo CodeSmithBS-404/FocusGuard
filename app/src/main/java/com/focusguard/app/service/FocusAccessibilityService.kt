@@ -1,6 +1,7 @@
 package com.focusguard.app.service
 
 import android.accessibilityservice.AccessibilityService
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.focusguard.app.FocusGuardApplication
 import com.focusguard.app.domain.extreme.ExtremeSafetyPolicy
@@ -13,11 +14,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * Opt-in Instant Guard & Anti-Bypass AccessibilityService.
+ * Opt-in Instant Guard, Safe Volume Key Intercept & Anti-Bypass AccessibilityService.
  * - Strictly listens to TYPE_WINDOW_STATE_CHANGED with canRetrieveWindowContent="false".
  * - Never reads screen text, passwords, or messages.
- * - Provides ~0.1s distraction detection, Instant GLOBAL_ACTION_HOME exit, and Settings Anti-Bypass
- *   ONLY while an Extreme Mode timer is actively running.
+ * - Intercepts hardware Volume Up strictly when headphones are connected, Strict Volume Lock
+ *   is enabled, current volume is at/above safe cap, and NO call/ringtone is active.
  */
 class FocusAccessibilityService : AccessibilityService() {
 
@@ -27,6 +28,17 @@ class FocusAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         LiveMonitorBridge.setAccessibilityConnected(true)
         instance = this
+    }
+
+    override fun onKeyEvent(event: KeyEvent?): Boolean {
+        if (event == null || event.keyCode != KeyEvent.KEYCODE_VOLUME_UP) return false
+        val app = applicationContext as? FocusGuardApplication ?: return false
+        val blocked = app.container.headphoneMonitor.interceptVolumeUpKeyIfNeeded()
+        if (blocked && event.action == KeyEvent.ACTION_DOWN) {
+            val cap = app.container.headphoneMonitor.currentCapPercent
+            app.container.overlayManager.showSafeVolumeCapPill(cap)
+        }
+        return blocked
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

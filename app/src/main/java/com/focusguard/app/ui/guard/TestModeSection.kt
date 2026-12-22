@@ -176,7 +176,7 @@ fun TestModeSection(
                     scope.launch {
                         val nextTask = container.studyTaskRepository.getNextUpcomingTask()
                         container.overlayManager.showTaskDueOverlay(
-                            taskTitle = nextTask?.title ?: "Finish Chapter 4 Problems",
+                            title = nextTask?.title ?: "Finish Chapter 4 Problems",
                             subject = nextTask?.subject?.ifBlank { "Study" } ?: "Study"
                         )
                     }

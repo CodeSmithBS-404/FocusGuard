@@ -173,3 +173,45 @@ class EarSafetyEngine {
         }
     }
 }
+
+/**
+ * Pure-Kotlin exact integer ceiling calculation for safe volume limiting.
+ * Prevents rounding bugs across 15-step, 25-step, and 100-step Bluetooth/wired streams.
+ */
+object VolumeCeilingMath {
+    fun maxAllowedIndex(maxStreamVolume: Int, capPercent: Int): Int {
+        val safeMax = maxStreamVolume.coerceAtLeast(1)
+        val safeCap = capPercent.coerceIn(10, 100)
+        return kotlin.math.floor(safeMax * (safeCap / 100f)).toInt().coerceIn(1, safeMax)
+    }
+
+    fun shouldClamp(
+        currentVolumeIndex: Int,
+        maxStreamVolume: Int,
+        capPercent: Int,
+        isHeadphonesConnected: Boolean,
+        applyCapToSpeaker: Boolean,
+        autoSafeVolumeEnabled: Boolean,
+        isCallActive: Boolean
+    ): Boolean {
+        if (isCallActive || !autoSafeVolumeEnabled) return false
+        if (!isHeadphonesConnected && !applyCapToSpeaker) return false
+        return currentVolumeIndex > maxAllowedIndex(maxStreamVolume, capPercent)
+    }
+
+    fun shouldInterceptVolumeUpKey(
+        currentVolumeIndex: Int,
+        maxStreamVolume: Int,
+        capPercent: Int,
+        isHeadphonesConnected: Boolean,
+        strictVolumeLockEnabled: Boolean,
+        autoSafeVolumeEnabled: Boolean,
+        isCallActive: Boolean
+    ): Boolean {
+        if (isCallActive || !isHeadphonesConnected || !autoSafeVolumeEnabled || !strictVolumeLockEnabled) {
+            return false
+        }
+        return currentVolumeIndex >= maxAllowedIndex(maxStreamVolume, capPercent)
+    }
+}
+

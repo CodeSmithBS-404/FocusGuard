@@ -29,15 +29,46 @@ data class AccentPaletteSpec(
 )
 
 fun paletteSpecFor(accent: ThemeAccent): AccentPaletteSpec = when (accent) {
-    ThemeAccent.GLACIER_COBALT, ThemeAccent.DYNAMIC_MATERIAL_YOU -> AccentPaletteSpec(
-        primary = GlacierPrimary,
-        onPrimary = GlacierOnPrimary,
-        primaryContainer = GlacierContainer,
-        onPrimaryContainer = GlacierOnContainer,
-        secondary = GlacierSecondary,
-        lightPrimary = Color(0xFF2162B8)
+    ThemeAccent.OBSIDIAN_ICE_BLUE, ThemeAccent.DYNAMIC_MATERIAL_YOU -> AccentPaletteSpec(
+        primary = IceBluePrimary,
+        onPrimary = IceBlueOnPrimary,
+        primaryContainer = IceBlueContainer,
+        onPrimaryContainer = IceBlueOnContainer,
+        secondary = IceBlueSecondary,
+        lightPrimary = Color(0xFF1F60B5)
     )
-
+    ThemeAccent.NORDIC_SLATE_MIST -> AccentPaletteSpec(
+        primary = NordicPrimary,
+        onPrimary = NordicOnPrimary,
+        primaryContainer = NordicContainer,
+        onPrimaryContainer = NordicOnContainer,
+        secondary = NordicSecondary,
+        lightPrimary = Color(0xFF1E6E80)
+    )
+    ThemeAccent.WARM_ESPRESSO_HONEY -> AccentPaletteSpec(
+        primary = HoneyPrimary,
+        onPrimary = HoneyOnPrimary,
+        primaryContainer = HoneyContainer,
+        onPrimaryContainer = HoneyOnContainer,
+        secondary = HoneySecondary,
+        lightPrimary = Color(0xFF9F6408)
+    )
+    ThemeAccent.EUCALYPTUS_STONE -> AccentPaletteSpec(
+        primary = EucalyptusPrimary,
+        onPrimary = EucalyptusOnPrimary,
+        primaryContainer = EucalyptusContainer,
+        onPrimaryContainer = EucalyptusOnContainer,
+        secondary = EucalyptusSecondary,
+        lightPrimary = Color(0xFF2B704F)
+    )
+    ThemeAccent.GRAPHITE_PURE_WHITE -> AccentPaletteSpec(
+        primary = GraphitePrimary,
+        onPrimary = GraphiteOnPrimary,
+        primaryContainer = GraphiteContainer,
+        onPrimaryContainer = GraphiteOnContainer,
+        secondary = GraphiteSecondary,
+        lightPrimary = Color(0xFF181B22)
+    )
     ThemeAccent.MIDNIGHT_INDIGO -> AccentPaletteSpec(
         primary = IndigoPrimary,
         onPrimary = IndigoOnPrimary,
@@ -46,68 +77,45 @@ fun paletteSpecFor(accent: ThemeAccent): AccentPaletteSpec = when (accent) {
         secondary = IndigoSecondary,
         lightPrimary = Color(0xFF4248C2)
     )
-
-    ThemeAccent.WARM_AMBER_SAND -> AccentPaletteSpec(
-        primary = AmberPrimary,
-        onPrimary = AmberOnPrimary,
-        primaryContainer = AmberContainer,
-        onPrimaryContainer = AmberOnContainer,
-        secondary = AmberSecondary,
-        lightPrimary = Color(0xFFA66608)
+    ThemeAccent.TERRACOTTA_OAT -> AccentPaletteSpec(
+        primary = TerracottaPrimary,
+        onPrimary = TerracottaOnPrimary,
+        primaryContainer = TerracottaContainer,
+        onPrimaryContainer = TerracottaOnContainer,
+        secondary = TerracottaSecondary,
+        lightPrimary = Color(0xFFA84C31)
     )
-
-    ThemeAccent.OCEANIC_TEAL -> AccentPaletteSpec(
-        primary = TealPrimary,
-        onPrimary = TealOnPrimary,
-        primaryContainer = TealContainer,
-        onPrimaryContainer = TealOnContainer,
-        secondary = TealSecondary,
+    ThemeAccent.DUSK_VIOLET -> AccentPaletteSpec(
+        primary = VioletPrimary,
+        onPrimary = VioletOnPrimary,
+        primaryContainer = VioletContainer,
+        onPrimaryContainer = VioletOnContainer,
+        secondary = VioletSecondary,
+        lightPrimary = Color(0xFF6942B2)
+    )
+    ThemeAccent.DEEP_OCEAN_CYAN -> AccentPaletteSpec(
+        primary = OceanPrimary,
+        onPrimary = OceanOnPrimary,
+        primaryContainer = OceanContainer,
+        onPrimaryContainer = OceanOnContainer,
+        secondary = OceanSecondary,
         lightPrimary = Color(0xFF0E7476)
     )
-
-    ThemeAccent.BOTANICAL_SAGE -> AccentPaletteSpec(
-        primary = SagePrimary,
-        onPrimary = SageOnPrimary,
-        primaryContainer = SageContainer,
-        onPrimaryContainer = SageOnContainer,
-        secondary = SageSecondary,
-        lightPrimary = Color(0xFF2D7351)
-    )
-
-    ThemeAccent.SUNSET_CORAL -> AccentPaletteSpec(
-        primary = CoralPrimary,
-        onPrimary = CoralOnPrimary,
-        primaryContainer = CoralContainer,
-        onPrimaryContainer = CoralOnContainer,
-        secondary = CoralSecondary,
-        lightPrimary = Color(0xFFB54D32)
-    )
-
-    ThemeAccent.AMETHYST_DUSK -> AccentPaletteSpec(
-        primary = AmethystPrimary,
-        onPrimary = AmethystOnPrimary,
-        primaryContainer = AmethystContainer,
-        onPrimaryContainer = AmethystOnContainer,
-        secondary = AmethystSecondary,
-        lightPrimary = Color(0xFF6B42B8)
-    )
-
-    ThemeAccent.MONOCHROME_MINIMAL -> AccentPaletteSpec(
-        primary = MonoPrimary,
-        onPrimary = MonoOnPrimary,
-        primaryContainer = MonoContainer,
-        onPrimaryContainer = MonoOnContainer,
-        secondary = MonoSecondary,
-        lightPrimary = Color(0xFF181B22)
-    )
-
-    ThemeAccent.ROSE_CHAMPAGNE -> AccentPaletteSpec(
+    ThemeAccent.CHAMPAGNE_ROSE -> AccentPaletteSpec(
         primary = RosePrimary,
         onPrimary = RoseOnPrimary,
         primaryContainer = RoseContainer,
         onPrimaryContainer = RoseOnContainer,
         secondary = RoseSecondary,
-        lightPrimary = Color(0xFF9C4B60)
+        lightPrimary = Color(0xFF994A60)
+    )
+    ThemeAccent.MATCHA_CREAM -> AccentPaletteSpec(
+        primary = MatchaPrimary,
+        onPrimary = MatchaOnPrimary,
+        primaryContainer = MatchaContainer,
+        onPrimaryContainer = MatchaOnContainer,
+        secondary = MatchaSecondary,
+        lightPrimary = Color(0xFF4B6B28)
     )
 }
 
@@ -117,18 +125,17 @@ fun previewSecondarySwatchColor(accent: ThemeAccent): Color = paletteSpecFor(acc
 private fun buildDarkScheme(accent: ThemeAccent, amoled: Boolean): ColorScheme {
     val s = paletteSpecFor(accent)
     val bg = if (amoled) Color(0xFF000000) else NeutralBg
-    val surf = if (amoled) Color(0xFF000000) else NeutralBg
     val surfLow = if (amoled) Color(0xFF060708) else NeutralSurfaceLow
     val card = if (amoled) Color(0xFF0D0E11) else NeutralCard
-    val cardHigh = if (amoled) Color(0xFF16181D) else NeutralCardHigh
-    val outline = if (amoled) Color(0xFF22252E) else NeutralOutline
+    val cardHigh = if (amoled) Color(0xFF16181E) else NeutralCardHigh
+    val outline = if (amoled) Color(0xFF1E222B) else NeutralOutline
     return darkColorScheme(
         primary = s.primary,
         onPrimary = s.onPrimary,
         primaryContainer = s.primaryContainer,
         onPrimaryContainer = s.onPrimaryContainer,
         secondary = s.secondary,
-        onSecondary = Color(0xFF111318),
+        onSecondary = Color(0xFF101216),
         secondaryContainer = cardHigh,
         onSecondaryContainer = TextPrimaryDark,
         tertiary = SoftAmberWarning,
@@ -141,7 +148,7 @@ private fun buildDarkScheme(accent: ThemeAccent, amoled: Boolean): ColorScheme {
         onErrorContainer = MutedOnErrorContainer,
         background = bg,
         onBackground = TextPrimaryDark,
-        surface = surf,
+        surface = bg,
         onSurface = TextPrimaryDark,
         surfaceVariant = cardHigh,
         onSurfaceVariant = TextSecondaryDark,
@@ -149,9 +156,9 @@ private fun buildDarkScheme(accent: ThemeAccent, amoled: Boolean): ColorScheme {
         surfaceContainerLow = surfLow,
         surfaceContainer = card,
         surfaceContainerHigh = cardHigh,
-        surfaceContainerHighest = if (amoled) Color(0xFF1E2027) else NeutralCardHighest,
+        surfaceContainerHighest = if (amoled) Color(0xFF1D2028) else NeutralCardHighest,
         outline = outline,
-        outlineVariant = outline
+        outlineVariant = NeutralOutlineHairline
     )
 }
 
@@ -187,21 +194,21 @@ private fun buildLightScheme(accent: ThemeAccent): ColorScheme {
         surfaceContainerHigh = LightCardHigh,
         surfaceContainerHighest = LightCardHighest,
         outline = LightOutline,
-        outlineVariant = LightOutline
+        outlineVariant = Color(0x14000000)
     )
 }
 
 val FocusGuardShapes = Shapes(
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable
 fun FocusGuardTheme(
     surfaceMode: SurfaceMode = SurfaceMode.DARK,
-    accent: ThemeAccent = ThemeAccent.GLACIER_COBALT,
+    accent: ThemeAccent = ThemeAccent.OBSIDIAN_ICE_BLUE,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()

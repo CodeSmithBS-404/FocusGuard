@@ -8,7 +8,9 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.focusguard.app.data.local.dao.AppLimitDao
+import com.focusguard.app.data.local.dao.AppRecoveryPlanDao
 import com.focusguard.app.data.local.dao.CachedDailyUsageDao
+import com.focusguard.app.data.local.dao.CravingTriggerDao
 import com.focusguard.app.data.local.dao.EarHealthDao
 import com.focusguard.app.data.local.dao.FocusSessionDao
 import com.focusguard.app.data.local.dao.PomodoroPresetDao
@@ -17,8 +19,10 @@ import com.focusguard.app.data.local.dao.StudyNoteDao
 import com.focusguard.app.data.local.dao.StudyTaskDao
 import com.focusguard.app.data.local.dao.UsageLogDao
 import com.focusguard.app.data.local.entity.AppLimitEntity
+import com.focusguard.app.data.local.entity.AppRecoveryPlanEntity
 import com.focusguard.app.data.local.entity.CachedDailyUsageEntity
 import com.focusguard.app.data.local.entity.ChecklistItem
+import com.focusguard.app.data.local.entity.CravingTriggerEntity
 import com.focusguard.app.data.local.entity.EarHealthSummaryEntity
 import com.focusguard.app.data.local.entity.FocusSessionEntity
 import com.focusguard.app.data.local.entity.PomodoroPresetEntity
@@ -42,9 +46,11 @@ import kotlinx.coroutines.launch
         PomodoroPresetEntity::class,
         FocusSessionEntity::class,
         ScheduledRoutineEntity::class,
-        CachedDailyUsageEntity::class
+        CachedDailyUsageEntity::class,
+        AppRecoveryPlanEntity::class,
+        CravingTriggerEntity::class
     ],
-    version = 5,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -59,6 +65,8 @@ abstract class FocusGuardDatabase : RoomDatabase() {
     abstract fun focusSessionDao(): FocusSessionDao
     abstract fun scheduledRoutineDao(): ScheduledRoutineDao
     abstract fun cachedDailyUsageDao(): CachedDailyUsageDao
+    abstract fun appRecoveryPlanDao(): AppRecoveryPlanDao
+    abstract fun cravingTriggerDao(): CravingTriggerDao
 
     companion object {
         private const val DB_NAME = "focusguard.db"
@@ -169,6 +177,62 @@ abstract class FocusGuardDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `app_limits` ADD COLUMN `reentryCooldownMinutes` INTEGER NOT NULL DEFAULT 5"
+                )
+                db.execSQL(
+                    "ALTER TABLE `app_limits` ADD COLUMN `closeBehavior` TEXT NOT NULL DEFAULT 'POPUP'"
+                )
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `app_recovery_plans` (
+                        `packageName` TEXT NOT NULL,
+                        `appName` TEXT NOT NULL,
+                        `baselineDailyMinutes` INTEGER NOT NULL,
+                        `baselineDailyOpens` INTEGER NOT NULL,
+                        `baselineAvgSessionMinutes` INTEGER NOT NULL,
+                        `currentDailyMinutesCap` INTEGER NOT NULL,
+                        `currentDailyOpensCap` INTEGER NOT NULL,
+                        `currentSessionLimitMinutes` INTEGER NOT NULL,
+                        `targetDailyMinutes` INTEGER NOT NULL,
+                        `targetDailyOpens` INTEGER NOT NULL,
+                        `stageLevel` INTEGER NOT NULL,
+                        `paceName` TEXT NOT NULL,
+                        `severityLabel` TEXT NOT NULL,
+                        `consecutiveCleanDays` INTEGER NOT NULL,
+                        `consecutiveMissedDays` INTEGER NOT NULL,
+                        `lastEvaluatedDateKey` TEXT NOT NULL,
+                        `lastStepDateKey` TEXT NOT NULL,
+                        `peakHoursLabel` TEXT NOT NULL,
+                        `statusNote` TEXT NOT NULL,
+                        `isActive` INTEGER NOT NULL,
+                        `isPaused` INTEGER NOT NULL,
+                        PRIMARY KEY(`packageName`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `craving_triggers` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `packageName` TEXT NOT NULL,
+                        `triggerLabel` TEXT NOT NULL,
+                        `dateKey` TEXT NOT NULL,
+                        `hourOfDay` INTEGER NOT NULL,
+                        `timestampMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: FocusGuardDatabase? = null
 
@@ -179,7 +243,7 @@ abstract class FocusGuardDatabase : RoomDatabase() {
                     FocusGuardDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .addCallback(SeedCallback())
                     .build()
                     .also { INSTANCE = it }

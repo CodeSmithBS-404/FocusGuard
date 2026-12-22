@@ -29,6 +29,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 data class SyncedUsageSnapshot(
+    val dateKey: String = "",
     val history: AggregatedUsageHistory = AggregatedUsageHistory(),
     val todayActivity: TodayActivitySummary = TodayActivitySummary(),
     val lastSyncedAtMillis: Long = 0L,
@@ -37,11 +38,11 @@ data class SyncedUsageSnapshot(
 
 /**
  * High-efficiency UsageHistoryRepository:
- * - Caches completed past days (yesterday .. 6 days ago) in Room `cached_daily_usage` so
- *   FocusGuard never re-parses 20,000+ historical UsageEvents on every screen open.
- * - Uses incremental delta scanning for Today: queries only `queryEvents(lastScannedTs, now)`
- *   and merges new events into an in-memory running state (full today rebuild only on cold
- *   launch, midnight rollover, or explicit pull-to-refresh).
+ * - Tracks `currentTrackingDate` and immediately resets all "Today" state on local midnight
+ *   rollover so yesterday's per-app totals can NEVER leak into a new day's daily cap.
+ * - Caches completed past days (yesterday .. 6 days ago) in Room `cached_daily_usage`.
+ * - Uses incremental delta scanning for Today with a 15s non-forced cooldown to avoid
+ *   redundant UsageStatsManager queries on rapid tab switches.
  */
 class UsageHistoryRepository(
     private val context: Context,
@@ -55,18 +56,73 @@ class UsageHistoryRepository(
     private val dateFormatter: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
     private val cachedIgnoredPackages: Set<String> by lazy { discoverIgnoredSystemPackages() }
 
+    @Volatile
+    private var currentTrackingDate: LocalDate = LocalDate.now()
     private var todayState: TodayActivityDeltaState? = null
     private var lastSyncedDistractionSet: Set<String> = emptySet()
     private var totalEventsSeenToday: Int = 0
     private var cachedPastDays: List<CachedDailyUsageEntity> = emptyList()
     private var cachedPastDaysForDate: String = ""
     private var lastLabelMap: Map<String, String> = emptyMap()
+    private var lastSyncCompletedAtMillis: Long = 0L
+
+    /**
+     * Immediately clears stale "Today" per-app totals if local date changed (00:00 rollover
+     * or timezone/date change). Safe to call from UsageMonitorService on every cycle.
+     */
+    fun resetIfDateChanged(today: LocalDate = LocalDate.now()): Boolean {
+        if (today == currentTrackingDate && _snapshot.value.dateKey == today.format(dateFormatter)) {
+            return false
+        }
+        if (today != currentTrackingDate) {
+            currentTrackingDate = today
+            val todayKey = today.format(dateFormatter)
+            val todayStart = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            todayState = TodayActivityDeltaState(todayKey, todayStart).apply {
+                lastScannedTimestampMillis = todayStart
+            }
+            totalEventsSeenToday = 0
+            cachedPastDaysForDate = ""
+            lastSyncCompletedAtMillis = 0L
+            _snapshot.value = SyncedUsageSnapshot(
+                dateKey = todayKey,
+                history = AggregatedUsageHistory(),
+                todayActivity = TodayActivitySummary(),
+                lastSyncedAtMillis = 0L,
+                appLabels = lastLabelMap
+            )
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Returns today's synced distraction seconds for a package ONLY if the cached snapshot
+     * belongs strictly to today's local calendar date (prevents midnight bleed!).
+     */
+    fun getTodayAppSecondsStrictlyForToday(packageName: String, today: LocalDate = LocalDate.now()): Long {
+        val snap = _snapshot.value
+        if (snap.dateKey != today.format(dateFormatter)) return 0L
+        return snap.history.todayPerAppSeconds[packageName] ?: 0L
+    }
 
     suspend fun syncFromSystem(
         whitelistedStudyApps: Set<String> = emptySet(),
         forceFullRefresh: Boolean = false
     ): SyncedUsageSnapshot = withContext(Dispatchers.IO) {
         if (!PermissionHelper.hasUsageAccess(context)) {
+            return@withContext _snapshot.value
+        }
+
+        val nowEarly = System.currentTimeMillis()
+        val zoneEarly = ZoneId.systemDefault()
+        val todayEarly = LocalDate.now(zoneEarly)
+        val rolledOver = resetIfDateChanged(todayEarly)
+
+        // Avoid redundant UsageStatsManager scans on rapid tab switches (15s cooldown unless forced/midnight)
+        if (!forceFullRefresh && !rolledOver && lastSyncCompletedAtMillis > 0L &&
+            (nowEarly - lastSyncCompletedAtMillis) < 15_000L
+        ) {
             return@withContext _snapshot.value
         }
 
@@ -77,6 +133,7 @@ class UsageHistoryRepository(
             val today = LocalDate.now(zoneId)
             val todayKey = today.format(dateFormatter)
             val todayStartMillis = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
+            currentTrackingDate = today
 
             val distractionApps = appLimitRepository.getDistractionApps()
             val distractionPackages = distractionApps.map { it.packageName }.toSet()
@@ -86,6 +143,7 @@ class UsageHistoryRepository(
 
             // 1. Ensure immutable past 6 completed days are cached in Room (computed ONCE per day)
             val needPastRefresh = forceFullRefresh ||
+                rolledOver ||
                 distractionChanged ||
                 cachedPastDaysForDate != todayKey ||
                 cachedPastDays.size < 6
@@ -101,8 +159,9 @@ class UsageHistoryRepository(
                 cachedPastDaysForDate = todayKey
             }
 
-            // 2. Build or incrementally merge TODAY's events only
+            // 2. Build or incrementally merge TODAY's events ONLY starting strictly at local 00:00
             val needsFullTodayRebuild = forceFullRefresh ||
+                rolledOver ||
                 distractionChanged ||
                 todayState == null ||
                 todayState?.dateKey != todayKey
@@ -247,11 +306,13 @@ class UsageHistoryRepository(
             lastLabelMap = resolvedLabels
 
             val updated = SyncedUsageSnapshot(
+                dateKey = todayKey,
                 history = history,
                 todayActivity = todaySummary,
                 lastSyncedAtMillis = now,
                 appLabels = resolvedLabels
             )
+            lastSyncCompletedAtMillis = now
             _snapshot.value = updated
             updated
         }

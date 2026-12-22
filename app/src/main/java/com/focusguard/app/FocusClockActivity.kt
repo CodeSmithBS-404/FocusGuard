@@ -93,7 +93,7 @@ class FocusClockActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
 
             val surfaceMode = settings?.surfaceMode ?: SurfaceMode.AMOLED_BLACK
-            val accent = settings?.themeAccent ?: ThemeAccent.GLACIER_COBALT
+            val accent = settings?.themeAccent ?: ThemeAccent.OBSIDIAN_ICE_BLUE
             val autoDimEnabled = settings?.pomodoroDeskAutoDim ?: true
             val soundscape = settings?.soundscapeMode ?: SoundscapeMode.OFF
 

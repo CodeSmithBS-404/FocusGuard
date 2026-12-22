@@ -1,48 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimal concentric focus-lens & botanical horizon emblem strictly inside 66dp safe circle (21..87) -->
-
-    <!-- Outer balanced lens ring -->
+    <!-- Minimalist FocusGuard Aperture/Prism Lens Monogram strictly inside the 66dp safe zone (21..87) -->
+    <!-- Outer subtle aperture ring -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#ECEFE9"
-        android:strokeWidth="3.6"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M54,28 A26,26 0 1,1 53.99,28 Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#4D73B9C9" />
+
+    <!-- Geometric rounded prism/diamond lens -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M54,32 L76,54 L54,76 L32,54 Z"
         android:strokeLineCap="round"
-        android:pathData="M54,28 A26,26 0 1,1 32.5,68.6" />
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.6">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="76"
+                android:endY="76"
+                android:startX="32"
+                android:startY="32"
+                android:type="linear">
+                <item android:color="#F5F7FA" android:offset="0.0" />
+                <item android:color="#72B0FF" android:offset="0.55" />
+                <item android:color="#73B9C9" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- Complementary soft sage arc closing the bottom-left -->
+    <!-- Soft balanced horizon line -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#74BC96"
-        android:strokeWidth="3.6"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M38,54 L46,54 M62,54 L70,54"
         android:strokeLineCap="round"
-        android:pathData="M29.4,62.8 A26,26 0 0,1 46.8,29.1" />
+        android:strokeWidth="3.2"
+        android:strokeColor="#B3E2EDF8" />
 
-    <!-- Soft botanical horizon wave inside lens -->
+    <!-- Centered luminous focus point -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#74BC96"
-        android:strokeWidth="2.8"
-        android:strokeLineCap="round"
-        android:pathData="M34.5,60 C41.5,55.5 47.5,63 54,59.5 C60.5,56 66.5,54.5 73.5,58" />
-
-    <!-- Inner calm ring -->
+        android:fillColor="#72B0FF"
+        android:pathData="M54,48 A6,6 0 1,1 53.99,48 Z" />
     <path
-        android:fillColor="#2674BC96"
-        android:strokeColor="#D6C6B2"
-        android:strokeWidth="1.8"
-        android:pathData="M54,40 A14,14 0 1,0 54,68 A14,14 0 1,0 54,40 Z" />
-
-    <!-- Centered focus dot -->
-    <path
-        android:fillColor="#ECEFE9"
-        android:pathData="M54,48.5 A5.5,5.5 0 1,0 54,59.5 A5.5,5.5 0 1,0 54,48.5 Z" />
-
-    <!-- Organic leaf-spark resting on upper-right rim -->
-    <path
-        android:fillColor="#74BC96"
-        android:pathData="M69,29 C75.5,27 79.5,31 78.5,37.5 C72,38.5 67.5,35.5 69,29 Z" />
+        android:fillColor="#F5F7FA"
+        android:pathData="M54,51.2 A2.8,2.8 0 1,1 53.99,51.2 Z" />
 </vector>

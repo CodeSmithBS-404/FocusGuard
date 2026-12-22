@@ -4,6 +4,7 @@
     <string name="device_admin_label">FocusGuard Uninstall Lock</string>
     <string name="device_admin_description">Optional uninstall protection while Extreme Mode is active. Can be disabled in 1 tap from FocusGuard once Extreme Mode ends.</string>
     <string name="qs_tile_label">FocusGuard</string>
+    <string name="qs_ear_tile_label">Ear Guard</string>
     <string name="widget_description">Shows today\'s Screen Health Score, Ear Health status, Study Streak, and a 1-tap Pomodoro launcher.</string>
     <string name="shortcut_focus_short">Start Focus</string>
     <string name="shortcut_focus_long">Start 25m Focus</string>

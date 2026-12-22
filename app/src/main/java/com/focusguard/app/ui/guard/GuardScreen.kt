@@ -193,12 +193,16 @@ fun GuardScreen(
                 Spacer(Modifier.height(10.dp))
                 HealthToggleRow(Icons.Rounded.Headphones, "60/60 Ear Rule Guard", "Rest break after 60m continuous", settings.earGuardEnabled, viewModel::setEarGuardEnabled)
                 Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.Headphones, "Auto-Safe Volume Limiter", "Auto-cap at ${settings.safeVolumeCapPercent}%", settings.autoSafeVolumeEnabled, viewModel::setAutoSafeVolumeEnabled)
+                HealthToggleRow(Icons.Rounded.Headphones, "Auto-Safe Volume Limiter", "Headphone cap: ${settings.safeVolumeCapPercent}%", settings.autoSafeVolumeEnabled, viewModel::setAutoSafeVolumeEnabled)
                 Slider(
                     value = settings.safeVolumeCapPercent.toFloat(),
                     onValueChange = { viewModel.setSafeVolumeCapPercent((it / 5).toInt() * 5) },
-                    valueRange = 45f..75f
+                    valueRange = 40f..85f
                 )
+                HealthToggleRow(Icons.Rounded.Headphones, "Strict Volume Lock", "Blocks Volume-Up key above cap (requires Accessibility)", settings.strictVolumeLockEnabled, viewModel::setStrictVolumeLockEnabled)
+                Spacer(Modifier.height(6.dp))
+                HealthToggleRow(Icons.Rounded.Headphones, "Apply Cap to Built-in Speaker", "Default off — headphones & earbuds only", settings.applyCapToSpeaker, viewModel::setApplyCapToSpeaker)
+                Spacer(Modifier.height(6.dp))
                 HealthToggleRow(Icons.Rounded.Headphones, "Extreme Ear Guard", "Warn instantly at ≥80%", settings.extremeEarGuardEnabled, viewModel::setExtremeEarGuardEnabled)
                 Spacer(Modifier.height(6.dp))
                 HealthToggleRow(Icons.Rounded.Headphones, "Force 10-Min Ear Rest Cutoff", "Audio Kill Switch on overuse", settings.forceEarRestCooldownEnabled, viewModel::setForceEarRestCooldownEnabled)
@@ -432,8 +436,8 @@ fun GuardScreen(
             isWhitelisted = target.packageName in settings.whitelistedStudyApps,
             onToggleWhitelist = { viewModel.toggleWhitelistedStudyApp(target.packageName) },
             onDismiss = { editingApp = null },
-            onSave = { soft, hard, daily, cooldown ->
-                viewModel.updateAppLimits(target, soft, hard, daily, cooldown)
+            onSave = { soft, hard, daily, cooldown, reentry, behavior ->
+                viewModel.updateAppLimits(target, soft, hard, daily, cooldown, reentry, behavior)
                 editingApp = null
             }
         )
@@ -467,14 +471,14 @@ private fun TrackedAppCard(
     onClick: () -> Unit
 ) {
     val borderMod = if (app.isDistractionApp) {
-        Modifier.border(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+        Modifier.border(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
     } else {
-        Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+        Modifier
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .then(borderMod)
             .clickable { onClick() }
@@ -497,7 +501,7 @@ private fun TrackedAppCard(
                 }
             }
             Text(
-                "Soft ${app.softLimitMinutes}m · Hard ${app.hardLimitMinutes}m · Cap ${app.dailyCapMinutes}m",
+                "Soft ${app.softLimitMinutes}m · Hard ${app.hardLimitMinutes}m · Cap ${app.dailyCapMinutes}m · Lock ${app.reentryCooldownMinutes}m",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -512,12 +516,14 @@ private fun AppLimitEditorDialog(
     isWhitelisted: Boolean,
     onToggleWhitelist: () -> Unit,
     onDismiss: () -> Unit,
-    onSave: (Int, Int, Int, Int) -> Unit
+    onSave: (Int, Int, Int, Int, Int, String) -> Unit
 ) {
     var soft by remember(app) { mutableIntStateOf(app.softLimitMinutes) }
     var hard by remember(app) { mutableIntStateOf(app.hardLimitMinutes) }
     var daily by remember(app) { mutableIntStateOf(app.dailyCapMinutes) }
     var cooldown by remember(app) { mutableIntStateOf(app.cooldownMinutes) }
+    var reentry by remember(app) { mutableIntStateOf(app.reentryCooldownMinutes) }
+    var closeBehavior by remember(app) { mutableStateOf(app.closeBehavior) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -526,7 +532,7 @@ private fun AppLimitEditorDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIconImage(app.packageName, app.appName, size = 32.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("${app.appName} Limits")
+                Text("${app.appName} Rules")
             }
         },
         text = {
@@ -537,8 +543,34 @@ private fun AppLimitEditorDialog(
                 Slider(value = hard.toFloat(), onValueChange = { hard = it.toInt() }, valueRange = 5f..60f)
                 Text("Daily cap: ${daily.coerceAtLeast(hard)}m", style = MaterialTheme.typography.titleSmall)
                 Slider(value = daily.toFloat(), onValueChange = { daily = (it / 5).toInt() * 5 }, valueRange = 10f..180f)
-                Text("Cooldown reset: ${cooldown}m off-app", style = MaterialTheme.typography.titleSmall)
+                Text("Session reset: ${cooldown}m off-app", style = MaterialTheme.typography.titleSmall)
                 Slider(value = cooldown.toFloat(), onValueChange = { cooldown = it.toInt() }, valueRange = 1f..15f)
+                Text("Re-entry bounce lock: ${reentry}m", style = MaterialTheme.typography.titleSmall)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(2, 5, 10, 15).forEach { mins ->
+                        androidx.compose.material3.FilterChip(
+                            selected = reentry == mins,
+                            onClick = { reentry = mins },
+                            label = { Text("${mins}m", maxLines = 1) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Text("Close behavior", style = MaterialTheme.typography.titleSmall)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        com.focusguard.app.data.local.entity.AppCloseBehavior.POPUP to "Pop-Up",
+                        com.focusguard.app.data.local.entity.AppCloseBehavior.AUTO_EXIT to "Auto-Exit",
+                        com.focusguard.app.data.local.entity.AppCloseBehavior.STUDY_LOCK_ONLY to "Lock Only"
+                    ).forEach { (key, label) ->
+                        androidx.compose.material3.FilterChip(
+                            selected = closeBehavior == key,
+                            onClick = { closeBehavior = key },
+                            label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Whitelist as Study App", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = isWhitelisted, onCheckedChange = { onToggleWhitelist() })
@@ -548,7 +580,7 @@ private fun AppLimitEditorDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         confirmButton = {
             Button(
-                onClick = { onSave(soft, hard.coerceAtLeast(soft), daily.coerceAtLeast(hard), cooldown) },
+                onClick = { onSave(soft, hard.coerceAtLeast(soft), daily.coerceAtLeast(hard), cooldown, reentry, closeBehavior) },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
             ) { Text("Save") }
         }

@@ -6,6 +6,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [3.4.0] - 2026-12-22
+
+### Fixed
+- **Midnight Rollover Bug ("1m on Instagram" firing "Daily cap reached"):**
+  - Tracked `currentTrackingDate: LocalDate` in both `UsageMonitorService` and `UsageHistoryRepository`, registered `ACTION_DATE_CHANGED`, `ACTION_TIME_CHANGED`, and `ACTION_TIMEZONE_CHANGED`, and added `SessionTracker.resetAllDailyState()`.
+  - Tagged `SyncedUsageSnapshot` with `dateKey` and added `getTodayAppSecondsStrictlyForToday()` so stale yesterday totals can NEVER leak into a new day's daily cap.
+- **BAL-Safe "Close & Study Now" & App-Exit Pipeline (Android 14–16 / ColorOS / Realme Safe):**
+  - Removed all 13 premature `dismissInternal()` calls before `startActivity()` so the overlay stays visible during launch.
+  - Wired `ActivityOptions.makeBasic()` + `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` `PendingIntent` fallback (API 34+), `EXTRA_OPEN_TAB` / `EXTRA_AUTO_START_POMODORO` handling in both `onCreate` and `onNewIntent`, and `OverlayManager.notifyMainActivityResumed()` in `MainActivity.onResume()`.
+  - Added 700ms exit verification with an inline OEM restriction tip + 1-tap **App Info** shortcut.
+- **Real-Time Headphone Volume Cap (Zero Delay):**
+  - Added `BroadcastReceiver` for `android.media.VOLUME_CHANGED_ACTION` alongside `Settings.System.CONTENT_URI` `ContentObserver`, exact integer floor math (`VolumeCeilingMath`), `FLAG_SHOW_UI`, and a 150ms re-check to defeat Bluetooth Absolute Volume lag.
+  - Added opt-in hardware `KEYCODE_VOLUME_UP` intercept in `FocusAccessibilityService` (`canRequestFilterKeyEvents="true"`) with a sleek `"Safe Ear Cap · 60% Max"` floating pill (strictly headphones only, never touches calls).
+- **Flagship Over-App Sheet Redesign (Zero Wireframe Neon Boxes):**
+  - Deep opaque frosted scrim (`#F20B0D12` + Android 12+ `FLAG_BLUR_BEHIND`), dark neutral glass card (`#151820`, `28.dp` radius, subtle `1.dp` `#22FFFFFF` sheen), custom `BreathingCountdownRingView` radial arc & glow, borderless tonal context rows (`#1E222C`), optional **Flash-Recall** checklist snippet, and multi-function Exit buttons (**Close & Study Now**, **Close & Open Note**, **Close & Eye Rest**, **Just Close**).
+- **Foreground Battery Drain:** Removed continuous `rememberInfiniteTransition` GPU animations in `Illustrations.kt` and added a 15s sync throttle on non-forced tab-switch refreshes.
+
+### Added
+- **Natural Screen Addiction Recovery & Gradual Tapering Engine (`AddictionRecoveryEngine`, Room v7 `MIGRATION_6_7`):**
+  - 7-day baseline calculation (daily minutes, opens, session length, peak hours, severity), achievable Week-1 start at 90% of baseline, automatic weekly / 3-clean-day step-down, relapse-safe plateauing after 2 missed days, and 5-Stage Toughness Ladder.
+  - **Pre-Open Speed Bump** (with 1-tap craving trigger chips), **Low-Stimulation Dopamine-Drain Veil** (at ≥70% cap), **60s "Urge Surfing" Panic Reset** (4-7-8 breathing on Home), **Detox Progress & Top Scroll Triggers** cards in Insights, and **Bounce-Back Re-Entry Cooldown Lock** (`2m / 5m / 10m / 15m`).
+- **Per-App Custom Rules Sheet** (Soft/Hard/Daily Cap, Session Reset, Re-Entry Lock, Close Behavior: *Pop-Up / Auto-Exit / Lock Only*).
+- **12 Curated 92/8 Palettes** (*Obsidian & Ice Blue* new default), new **Aperture/Horizon Prism** adaptive brand logo & PNG mipmaps, **Ear Guard Quick Settings Tile (`EarGuardTileService`)**, **Smart Daily Focus Digest (`DailyDigestWorker`)**, and **OEM Battery Usage** guidance banner.
+
+---
+
 ## [3.3.0] - 2026-12-22
 
 ### Added

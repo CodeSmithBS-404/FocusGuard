@@ -1,10 +1,7 @@
 package com.focusguard.app.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -32,12 +29,6 @@ fun OnboardingHeroIllustration(modifier: Modifier = Modifier.size(160.dp)) {
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val bg = MaterialTheme.colorScheme.surfaceContainerHigh
-    val pulse by rememberInfiniteTransition(label = "hero_pulse").animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulse"
-    )
 
     Canvas(modifier = modifier) {
         val cx = size.width / 2f
@@ -46,48 +37,36 @@ fun OnboardingHeroIllustration(modifier: Modifier = Modifier.size(160.dp)) {
 
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(primary.copy(alpha = 0.25f), Color.Transparent),
+                colors = listOf(primary.copy(alpha = 0.22f), Color.Transparent),
                 center = Offset(cx, cy),
-                radius = baseR * 1.15f * pulse
+                radius = baseR * 1.12f
             ),
-            radius = baseR * 1.15f * pulse
+            radius = baseR * 1.12f
         )
         drawCircle(
-            color = primary.copy(alpha = 0.22f),
-            radius = baseR * 0.92f,
+            color = primary.copy(alpha = 0.20f),
+            radius = baseR * 0.90f,
             style = Stroke(width = 1.5.dp.toPx())
         )
         drawCircle(
-            color = secondary.copy(alpha = 0.25f),
-            radius = baseR * 0.72f,
+            color = secondary.copy(alpha = 0.22f),
+            radius = baseR * 0.68f,
             style = Stroke(width = 1.5.dp.toPx())
         )
 
-        // Geometric shield
-        val sw = baseR * 0.85f
-        val sh = baseR * 1.05f
-        val shield = Path().apply {
-            moveTo(cx, cy - sh * 0.56f)
-            lineTo(cx + sw * 0.56f, cy - sh * 0.30f)
-            lineTo(cx + sw * 0.56f, cy + sh * 0.08f)
-            cubicTo(cx + sw * 0.52f, cy + sh * 0.38f, cx + sw * 0.24f, cy + sh * 0.52f, cx, cy + sh * 0.62f)
-            cubicTo(cx - sw * 0.24f, cy + sh * 0.52f, cx - sw * 0.52f, cy + sh * 0.38f, cx - sw * 0.56f, cy + sh * 0.08f)
-            lineTo(cx - sw * 0.56f, cy - sh * 0.30f)
+        // Geometric aperture / prism lens emblem
+        val lensR = baseR * 0.48f
+        val lens = Path().apply {
+            moveTo(cx, cy - lensR)
+            lineTo(cx + lensR * 0.86f, cy)
+            lineTo(cx, cy + lensR)
+            lineTo(cx - lensR * 0.86f, cy)
             close()
         }
-        drawPath(shield, color = bg)
-        drawPath(shield, brush = Brush.verticalGradient(listOf(primary, secondary)), style = Stroke(width = 3.dp.toPx()))
-
-        // Calm eye contour inside shield
-        val eyeW = sw * 0.52f
-        val eyePath = Path().apply {
-            moveTo(cx - eyeW, cy)
-            quadraticTo(cx, cy - eyeW * 0.55f, cx + eyeW, cy)
-            quadraticTo(cx, cy + eyeW * 0.55f, cx - eyeW, cy)
-        }
-        drawPath(eyePath, color = primary, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
-        drawCircle(color = primary, radius = 5.5.dp.toPx(), center = Offset(cx, cy))
-        drawCircle(color = secondary, radius = 2.5.dp.toPx(), center = Offset(cx, cy - sh * 0.28f))
+        drawPath(lens, color = bg)
+        drawPath(lens, brush = Brush.verticalGradient(listOf(primary, secondary)), style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+        drawCircle(color = primary, radius = 6.dp.toPx(), center = Offset(cx, cy))
+        drawCircle(color = secondary.copy(alpha = 0.7f), radius = baseR * 0.22f, style = Stroke(width = 1.5.dp.toPx()))
     }
 }
 
@@ -186,21 +165,19 @@ fun EyeRestIllustration(
     sizeDp: Dp = 44.dp
 ) {
     val color = MaterialTheme.colorScheme.secondary
-    val transition = rememberInfiniteTransition(label = "eye_rest")
-    val scale by transition.animateFloat(
-        initialValue = 0.82f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(2000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "eye_scale"
+    // Zero continuous GPU drain: animates strictly on state transition (idle <-> active)
+    val factor by animateFloatAsState(
+        targetValue = if (active) 1.0f else 0.88f,
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        label = "eye_state"
     )
-    val factor = if (active) scale else 0.9f
 
     Canvas(modifier = Modifier.size(sizeDp)) {
         val cx = size.width / 2f
         val cy = size.height / 2f
         val r = size.minDimension * 0.44f
-        drawCircle(color.copy(alpha = 0.18f), radius = r * factor)
-        drawCircle(color.copy(alpha = 0.45f), radius = r * 0.72f * factor, style = Stroke(width = 1.5.dp.toPx()))
+        drawCircle(color.copy(alpha = if (active) 0.24f else 0.14f), radius = r * factor)
+        drawCircle(color.copy(alpha = 0.42f), radius = r * 0.72f * factor, style = Stroke(width = 1.5.dp.toPx()))
         val eyeW = r * 0.72f
         val p = Path().apply {
             moveTo(cx - eyeW, cy)

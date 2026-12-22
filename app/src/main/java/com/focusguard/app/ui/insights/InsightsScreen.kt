@@ -618,6 +618,60 @@ fun InsightsScreen(container: AppContainer) {
                     Spacer(Modifier.height(8.dp))
                     VolumeBreakdownBar("Danger (≥80%)", state.earDangerMinutesWeek, state.earDangerMinutesWeek.toFloat() / totalEar, dangerColor)
                 }
+
+                // Natural Recovery Progress & Top Scroll Triggers
+                val plans by container.recoveryRepository.observeAllPlans().collectAsStateWithLifecycle(initialValue = emptyList())
+                val topTriggers by container.recoveryRepository.observeTopTriggersLast14Days().collectAsStateWithLifecycle(initialValue = emptyList())
+                if (plans.isNotEmpty() || topTriggers.isNotEmpty()) {
+                    TonalCard {
+                        Text("Detox & Recovery Progress", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.height(8.dp))
+                        plans.take(3).forEach { p ->
+                            val stage = com.focusguard.app.domain.recovery.RecoveryStage.fromLevel(p.stageLevel)
+                            val minDrop = com.focusguard.app.domain.recovery.AddictionRecoveryEngine.computeReductionPercent(
+                                p.baselineDailyMinutes, p.currentDailyMinutesCap
+                            )
+                            val openDrop = com.focusguard.app.domain.recovery.AddictionRecoveryEngine.computeReductionPercent(
+                                p.baselineDailyOpens, p.currentDailyOpensCap
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    .padding(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("${p.appName} · Stage ${stage.level}", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "${p.currentDailyMinutesCap}m / ${p.currentDailyOpensCap} opens",
+                                        style = MaterialTheme.typography.labelSmall.merge(TabularNumeralStyle),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Text(
+                                    "↓ ${minDrop.coerceAtLeast(0)}% time · ↓ ${openDrop.coerceAtLeast(0)}% opens vs baseline",
+                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumeralStyle),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (topTriggers.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            Text("Your Top Scroll Triggers (14d)", style = MaterialTheme.typography.labelLarge)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                topTriggers.take(3).joinToString(" · ") { "${it.triggerLabel} (${it.totalCount})" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(Modifier.height(104.dp))

@@ -32,6 +32,7 @@ object NotificationHelper {
     const val NOTIF_ID_BEDTIME = 3001
     const val NOTIF_ID_POMODORO = 4001
     const val NOTIF_ID_SCROLL_ALERT = 4501
+    const val NOTIF_ID_DAILY_DIGEST = 4601
     const val NOTIF_ID_TEST = 9001
 
     fun ensureChannels(context: Context) {
@@ -179,6 +180,18 @@ object NotificationHelper {
             destination = "study",
             category = NotificationCompat.CATEGORY_ALARM,
             actionLabel = "Study Now"
+        )
+    }
+
+    fun showDailyDigestNotification(context: Context, title: String, body: String) {
+        postHighPriorityAlert(
+            context = context,
+            notificationId = NOTIF_ID_DAILY_DIGEST,
+            title = title,
+            body = body,
+            destination = "insights",
+            category = NotificationCompat.CATEGORY_STATUS,
+            actionLabel = "View Insights"
         )
     }
 

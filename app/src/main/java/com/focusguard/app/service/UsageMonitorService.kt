@@ -66,12 +66,50 @@ class UsageMonitorService : LifecycleService() {
     private var screenLoopJob: Job? = null
     private var earLoopJob: Job? = null
     private var ignoredSystemPackages: Set<String> = emptySet()
+    @Volatile
+    private var currentTrackingDate: java.time.LocalDate = java.time.LocalDate.now()
+
+    private fun checkMidnightRollover(now: Long, container: com.focusguard.app.core.di.AppContainer) {
+        val today = java.time.LocalDate.now()
+        if (today != currentTrackingDate) {
+            currentTrackingDate = today
+            val startOfDayMillis = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            sessionTracker.resetAllDailyState()
+            pendingDistractionSeconds.clear()
+            pendingScreenOnSeconds = 0L
+            pendingEarnedSpentSeconds = 0L
+            pendingSafeEarSec = 0L
+            pendingCautionEarSec = 0L
+            pendingDangerEarSec = 0L
+            strictBlockedLastPkg = null
+            preWarningShownForPkg = null
+            lastEventPollMillis = startOfDayMillis
+            container.usageHistoryRepository.resetIfDateChanged(today)
+            container.overlayManager.dismissDistractionOverlay()
+            lifecycleScope.launch(Dispatchers.IO) {
+                container.usageHistoryRepository.syncFromSystem(forceFullRefresh = true)
+            }
+            LiveMonitorBridge.update {
+                it.copy(
+                    activeDistractionPackage = null,
+                    activeSessionElapsedSeconds = 0L,
+                    lastUpdatedMillis = now
+                )
+            }
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val now = System.currentTimeMillis()
             val container = (application as FocusGuardApplication).container
             when (intent.action) {
+                Intent.ACTION_DATE_CHANGED,
+                Intent.ACTION_TIME_CHANGED,
+                Intent.ACTION_TIMEZONE_CHANGED -> {
+                    checkMidnightRollover(now, container)
+                }
+
                 Intent.ACTION_SCREEN_OFF -> {
                     isScreenInteractive = false
                     sessionTracker.onScreenStateChanged(false, now)
@@ -98,6 +136,7 @@ class UsageMonitorService : LifecycleService() {
 
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     isScreenInteractive = true
+                    checkMidnightRollover(now, container)
                     sessionTracker.onScreenStateChanged(true, now)
                     container.pomodoroTimerManager.syncFromClock()
                     LiveMonitorBridge.update {
@@ -112,6 +151,7 @@ class UsageMonitorService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         _isRunning.value = true
+        currentTrackingDate = java.time.LocalDate.now()
         ignoredSystemPackages = discoverIgnoredPackages()
         LiveMonitorBridge.update { it.copy(isServiceRunning = true) }
 
@@ -137,6 +177,9 @@ class UsageMonitorService : LifecycleService() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
         ContextCompat.registerReceiver(
             this,
@@ -272,6 +315,7 @@ class UsageMonitorService : LifecycleService() {
     private suspend fun evaluateForeground(deltaSeconds: Long) {
         val container = (application as FocusGuardApplication).container
         val now = System.currentTimeMillis()
+        checkMidnightRollover(now, container)
         val settings = container.preferencesRepository.settings.first()
 
         // Keep background Pomodoro countdown completely drift-free
@@ -482,12 +526,30 @@ class UsageMonitorService : LifecycleService() {
             }
         }
 
-        val todayHistorySec = container.usageHistoryRepository.snapshot.value.history.todayPerAppSeconds[fgPkg] ?: 0L
+        val todayHistorySec = container.usageHistoryRepository.getTodayAppSecondsStrictlyForToday(
+            fgPkg,
+            currentTrackingDate
+        )
         val todaySeconds = maxOf(
             todayHistorySec,
             container.usageLogRepository.getTodayAppDistractionSeconds(fgPkg) +
                 (pendingDistractionSeconds[fgPkg] ?: 0L)
         )
+
+        // Low-Stimulation Dopamine-Drain Veil at >= 70% of daily cap (auto-dismissed on exit)
+        val capSec = appLimit.dailyCapMinutes.coerceAtLeast(1) * 60L
+        val recoveryPlan = container.recoveryRepository.getPlan(fgPkg)
+        val effectiveCapSec = if (recoveryPlan != null && recoveryPlan.isActive && !recoveryPlan.isPaused) {
+            minOf(capSec, recoveryPlan.currentDailyMinutesCap.coerceAtLeast(5) * 60L)
+        } else {
+            capSec
+        }
+        val stageLevel = recoveryPlan?.stageLevel ?: 1
+        if (stageLevel >= 3 && todaySeconds >= (effectiveCapSec * 0.7f).toLong()) {
+            container.overlayManager.showDopamineDrainVeil()
+        } else {
+            container.overlayManager.dismissDopamineDrainVeil()
+        }
 
         val action = sessionTracker.onDistractionForeground(
             packageName = fgPkg,
@@ -520,6 +582,24 @@ class UsageMonitorService : LifecycleService() {
         }
 
         when (action) {
+            is MonitorAction.ShowReentryBlocked -> {
+                if (settings.autoPauseMediaEnabled) {
+                    container.headphoneMonitor.pauseMediaSafely()
+                }
+                container.overlayManager.showReentryCooldownShield(
+                    appName = appLimit.appName,
+                    remainingSeconds = action.remainingSeconds,
+                    backdropStyle = settings.overlayBackdropStyle,
+                    onExitAction = {
+                        container.pomodoroTimerManager.recordUrgeDefeated()
+                        if (settings.autoPauseMediaEnabled) {
+                            container.headphoneMonitor.pauseMediaSafely()
+                        }
+                    },
+                    onDismissed = { container.headphoneMonitor.releaseMediaPause() }
+                )
+            }
+
             is MonitorAction.ShowIntentionalLaunch -> {
                 container.overlayManager.showIntentionalLaunchPrompt(
                     appName = appLimit.appName,
@@ -535,8 +615,19 @@ class UsageMonitorService : LifecycleService() {
             }
 
             is MonitorAction.ShowHardIntervention -> {
+                if (appLimit.closeBehavior == com.focusguard.app.data.local.entity.AppCloseBehavior.STUDY_LOCK_ONLY &&
+                    !pomoLockActive && !extremeActive && !bedtimeActive
+                ) {
+                    return
+                }
                 val nextTask = container.studyTaskRepository.getNextUpcomingTask()
                 val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
+                val recallSnippet = if (settings.flashRecallEnabled && pinnedNote != null) {
+                    pinnedNote.checklist.firstOrNull { !it.isChecked }?.text
+                        ?: pinnedNote.content.lineSequence().firstOrNull { it.isNotBlank() }?.take(80)
+                } else {
+                    null
+                }
                 val reason = if (action.dailyCapReached) {
                     "Daily cap (${appLimit.dailyCapMinutes}m) reached"
                 } else {
@@ -547,7 +638,18 @@ class UsageMonitorService : LifecycleService() {
                 }
                 NotificationHelper.showScrollWarningNotification(this, appLimit.appName, action.elapsedMinutes)
 
-                if (settings.normalModeAutoForceExit) {
+                val reentryMins = appLimit.reentryCooldownMinutes.coerceIn(2, 30)
+                val exitCallback: (com.focusguard.app.overlay.ExitActionMode) -> Unit = {
+                    if (settings.autoPauseMediaEnabled) {
+                        container.headphoneMonitor.pauseMediaSafely()
+                    }
+                    container.pomodoroTimerManager.recordUrgeDefeated()
+                    sessionTracker.activateReentryCooldown(fgPkg, reentryMins, System.currentTimeMillis())
+                }
+
+                val useAutoExit = settings.normalModeAutoForceExit ||
+                    appLimit.closeBehavior == com.focusguard.app.data.local.entity.AppCloseBehavior.AUTO_EXIT
+                if (useAutoExit) {
                     container.overlayManager.showAutoForceExitCountdown(
                         appName = appLimit.appName,
                         reasonLabel = reason,
@@ -555,6 +657,7 @@ class UsageMonitorService : LifecycleService() {
                         pinnedNoteTitle = pinnedNote?.title ?: "Today's Study Focus",
                         backdropStyle = settings.overlayBackdropStyle,
                         countdownSeconds = 5,
+                        onExitAction = exitCallback,
                         onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                     )
                 } else {
@@ -568,6 +671,8 @@ class UsageMonitorService : LifecycleService() {
                             ?: "Use Notes → Pin as Study Focus to pull your goals here.",
                         backdropStyle = settings.overlayBackdropStyle,
                         allowSnooze = true,
+                        flashRecallSnippet = recallSnippet,
+                        onExitAction = exitCallback,
                         onSnooze = {
                             sessionTracker.snooze(fgPkg, durationMinutes = 5)
                             container.headphoneMonitor.releaseMediaPause()
@@ -614,7 +719,9 @@ class UsageMonitorService : LifecycleService() {
                 val settings = container.preferencesRepository.settings.first()
                 container.headphoneMonitor.updateRules(
                     autoSafeVolume = settings.autoSafeVolumeEnabled,
-                    safeCapPercent = settings.safeVolumeCapPercent
+                    safeCapPercent = settings.safeVolumeCapPercent,
+                    strictVolumeLock = settings.strictVolumeLockEnabled,
+                    capSpeaker = settings.applyCapToSpeaker
                 )
                 val audio = container.headphoneMonitor.refreshState(enforceVolumeRules = settings.autoSafeVolumeEnabled)
 

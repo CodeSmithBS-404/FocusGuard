@@ -44,15 +44,17 @@ enum class OverlayBackdropStyle(val label: String) {
 }
 
 enum class ThemeAccent(val label: String, val description: String) {
-    GLACIER_COBALT("Glacier Cobalt", "Obsidian + glacier blue & silver"),
-    MIDNIGHT_INDIGO("Midnight Indigo", "Neutral dark + electric indigo"),
-    WARM_AMBER_SAND("Warm Amber", "Charcoal + golden honey amber"),
-    OCEANIC_TEAL("Oceanic Teal", "Slate + coastal teal & mist"),
-    BOTANICAL_SAGE("Botanical Sage", "Neutral dark + eucalyptus sage"),
-    SUNSET_CORAL("Sunset Coral", "Dark + terracotta coral & peach"),
-    AMETHYST_DUSK("Amethyst Dusk", "Charcoal + refined violet"),
-    MONOCHROME_MINIMAL("Monochrome", "Graphite + crisp white/silver"),
-    ROSE_CHAMPAGNE("Rose Champagne", "Dark + dusty rose & warm gold"),
+    OBSIDIAN_ICE_BLUE("Obsidian & Ice", "Neutral dark + crisp ice cobalt"),
+    NORDIC_SLATE_MIST("Nordic Slate", "Cool slate + glacial teal"),
+    WARM_ESPRESSO_HONEY("Espresso & Honey", "Charcoal + refined amber gold"),
+    EUCALYPTUS_STONE("Eucalyptus", "Neutral dark + muted sage"),
+    GRAPHITE_PURE_WHITE("Graphite Mono", "Minimalist pure white/silver"),
+    MIDNIGHT_INDIGO("Midnight Indigo", "Deep charcoal + periwinkle"),
+    TERRACOTTA_OAT("Terracotta & Oat", "Warm dark + muted coral"),
+    DUSK_VIOLET("Dusk Violet", "Charcoal + soft lavender"),
+    DEEP_OCEAN_CYAN("Deep Ocean", "Dark slate + marine teal"),
+    CHAMPAGNE_ROSE("Champagne Rose", "Neutral dark + rose gold"),
+    MATCHA_CREAM("Matcha & Cream", "Clean dark + warm olive"),
     DYNAMIC_MATERIAL_YOU("Material You", "Wallpaper accent (Android 12+)")
 }
 
@@ -98,6 +100,13 @@ data class GuardSettings(
     val normalModeAutoForceExit: Boolean = false,
     val whitelistedStudyApps: Set<String> = emptySet(),
     val extremeAudioKillEnabled: Boolean = true,
+    val reentryCooldownMinutes: Int = 5,
+    val flashRecallEnabled: Boolean = true,
+    val strictVolumeLockEnabled: Boolean = true,
+    val applyCapToSpeaker: Boolean = false,
+    val dailyDigestEnabled: Boolean = true,
+    val dailyDigestHour: Int = 21,
+    val dailyDigestMinute: Int = 30,
     // Study-to-Unlock (Dopamine Swap)
     val studyToUnlockEnabled: Boolean = false,
     val earnedBreakSeconds: Long = 0L,
@@ -123,7 +132,7 @@ data class GuardSettings(
     val soundscapeMode: SoundscapeMode = SoundscapeMode.OFF,
     val darkThemeEnabled: Boolean = true,
     val surfaceMode: SurfaceMode = SurfaceMode.DARK,
-    val themeAccent: ThemeAccent = ThemeAccent.GLACIER_COBALT,
+    val themeAccent: ThemeAccent = ThemeAccent.OBSIDIAN_ICE_BLUE,
     val currentStudyStreakDays: Int = 0,
     val longestStudyStreakDays: Int = 0,
     val lastStudyDateKey: String = ""
@@ -137,6 +146,7 @@ class UserPreferencesRepository(private val context: Context) {
         val DEFAULT_SOFT_MIN = intPreferencesKey("default_soft_min")
         val DEFAULT_HARD_MIN = intPreferencesKey("default_hard_min")
         val COOLDOWN_MIN = intPreferencesKey("cooldown_min")
+        val REENTRY_COOLDOWN_MIN = intPreferencesKey("reentry_cooldown_min")
         val EYE_CARE_ENABLED = booleanPreferencesKey("eye_care_enabled")
         val EYE_REST_TRACKED_ONLY = booleanPreferencesKey("eye_rest_tracked_only")
         val INTENTIONAL_LAUNCH_ENABLED = booleanPreferencesKey("intentional_launch_enabled")
@@ -150,14 +160,21 @@ class UserPreferencesRepository(private val context: Context) {
         val OVERLAY_BACKDROP_STYLE = stringPreferencesKey("overlay_backdrop_style")
         val SOFT_RED_TINT_ENABLED = booleanPreferencesKey("soft_red_tint_enabled")
         val AUTO_PAUSE_MEDIA_ENABLED = booleanPreferencesKey("auto_pause_media_enabled")
+        val FLASH_RECALL_ENABLED = booleanPreferencesKey("flash_recall_enabled")
 
         val EAR_GUARD_ENABLED = booleanPreferencesKey("ear_guard_enabled")
         val SAFE_VOLUME_CAP_PERCENT = intPreferencesKey("safe_volume_cap_percent")
         val AUTO_SAFE_VOLUME_ENABLED = booleanPreferencesKey("auto_safe_volume_enabled")
+        val STRICT_VOLUME_LOCK_ENABLED = booleanPreferencesKey("strict_volume_lock_enabled")
+        val APPLY_CAP_TO_SPEAKER = booleanPreferencesKey("apply_cap_to_speaker")
         val EXTREME_EAR_GUARD_ENABLED = booleanPreferencesKey("extreme_ear_guard_enabled")
         val FORCE_EAR_REST_COOLDOWN_ENABLED = booleanPreferencesKey("force_ear_rest_cooldown_enabled")
         val EAR_REST_ENDS_AT = longPreferencesKey("ear_rest_ends_at")
         val DAILY_EAR_BUDGET_MIN = intPreferencesKey("daily_ear_budget_min")
+
+        val DAILY_DIGEST_ENABLED = booleanPreferencesKey("daily_digest_enabled")
+        val DAILY_DIGEST_HOUR = intPreferencesKey("daily_digest_hour")
+        val DAILY_DIGEST_MINUTE = intPreferencesKey("daily_digest_minute")
 
         val EXTREME_MODE_ACTIVE = booleanPreferencesKey("extreme_mode_active")
         val EXTREME_MODE_ENDS_AT = longPreferencesKey("extreme_mode_ends_at")
@@ -203,26 +220,30 @@ class UserPreferencesRepository(private val context: Context) {
             ?.let { runCatching { SurfaceMode.valueOf(it) }.getOrNull() }
             ?: if (legacyDark) SurfaceMode.DARK else SurfaceMode.LIGHT
 
-        // Gracefully migrate legacy palette names to Glacier Cobalt (neutral obsidian + surgical accent)
+        // Gracefully migrate legacy palette names onto the 12-palette 92/8 system
         val resolvedAccent = prefs[Keys.THEME_ACCENT]?.let { raw ->
             when (raw) {
-                "CRIMSON_RED", "RED" -> ThemeAccent.SUNSET_CORAL
-                "EMERALD_MINT", "FOREST_MOSS" -> ThemeAccent.BOTANICAL_SAGE
-                "WARM_AMBER", "WARM_CLAY_SAND" -> ThemeAccent.WARM_AMBER_SAND
-                "SAPPHIRE_BLUE", "NORDIC_SLATE" -> ThemeAccent.GLACIER_COBALT
-                "TWILIGHT_LAVENDER" -> ThemeAccent.AMETHYST_DUSK
-                else -> runCatching { ThemeAccent.valueOf(raw) }.getOrNull() ?: ThemeAccent.GLACIER_COBALT
+                "GLACIER_COBALT", "SAPPHIRE_BLUE" -> ThemeAccent.OBSIDIAN_ICE_BLUE
+                "NORDIC_SLATE" -> ThemeAccent.NORDIC_SLATE_MIST
+                "WARM_AMBER", "WARM_AMBER_SAND", "WARM_CLAY_SAND" -> ThemeAccent.WARM_ESPRESSO_HONEY
+                "BOTANICAL_SAGE", "EMERALD_MINT" -> ThemeAccent.EUCALYPTUS_STONE
+                "FOREST_MOSS" -> ThemeAccent.MATCHA_CREAM
+                "MONOCHROME_MINIMAL" -> ThemeAccent.GRAPHITE_PURE_WHITE
+                "SUNSET_CORAL", "CRIMSON_RED", "RED" -> ThemeAccent.TERRACOTTA_OAT
+                "AMETHYST_DUSK", "TWILIGHT_LAVENDER" -> ThemeAccent.DUSK_VIOLET
+                "OCEANIC_TEAL" -> ThemeAccent.DEEP_OCEAN_CYAN
+                "ROSE_CHAMPAGNE" -> ThemeAccent.CHAMPAGNE_ROSE
+                else -> runCatching { ThemeAccent.valueOf(raw) }.getOrNull() ?: ThemeAccent.OBSIDIAN_ICE_BLUE
             }
-        } ?: ThemeAccent.GLACIER_COBALT
+        } ?: ThemeAccent.OBSIDIAN_ICE_BLUE
 
-        // Gracefully migrate retired backdrop style names to Frosted Pine
         val resolvedBackdrop = prefs[Keys.OVERLAY_BACKDROP_STYLE]?.let { raw ->
             when (raw) {
                 "RED_STOP_WASH", "CALMING_GREEN_WASH" -> OverlayBackdropStyle.FROSTED_PINE
                 "DARK_BLUR" -> OverlayBackdropStyle.SOFT_DARK_DIM
-                else -> runCatching { OverlayBackdropStyle.valueOf(raw) }.getOrNull() ?: OverlayBackdropStyle.FROSTED_PINE
+                else -> runCatching { OverlayBackdropStyle.valueOf(raw) }.getOrNull() ?: OverlayBackdropStyle.SOFT_DARK_DIM
             }
-        } ?: OverlayBackdropStyle.FROSTED_PINE
+        } ?: OverlayBackdropStyle.SOFT_DARK_DIM
 
         GuardSettings(
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
@@ -230,6 +251,7 @@ class UserPreferencesRepository(private val context: Context) {
             defaultSessionSoftMinutes = prefs[Keys.DEFAULT_SOFT_MIN] ?: 10,
             defaultSessionHardMinutes = prefs[Keys.DEFAULT_HARD_MIN] ?: 15,
             cooldownMinutes = prefs[Keys.COOLDOWN_MIN] ?: 3,
+            reentryCooldownMinutes = (prefs[Keys.REENTRY_COOLDOWN_MIN] ?: 5).coerceIn(2, 30),
             eyeCareEnabled = prefs[Keys.EYE_CARE_ENABLED] ?: true,
             eyeRestTrackedAppsOnly = prefs[Keys.EYE_REST_TRACKED_ONLY] ?: true,
             intentionalLaunchEnabled = prefs[Keys.INTENTIONAL_LAUNCH_ENABLED] ?: false,
@@ -243,14 +265,21 @@ class UserPreferencesRepository(private val context: Context) {
             overlayBackdropStyle = resolvedBackdrop,
             softRedTintWarningEnabled = prefs[Keys.SOFT_RED_TINT_ENABLED] ?: true,
             autoPauseMediaEnabled = prefs[Keys.AUTO_PAUSE_MEDIA_ENABLED] ?: true,
+            flashRecallEnabled = prefs[Keys.FLASH_RECALL_ENABLED] ?: true,
 
             earGuardEnabled = prefs[Keys.EAR_GUARD_ENABLED] ?: true,
-            safeVolumeCapPercent = prefs[Keys.SAFE_VOLUME_CAP_PERCENT] ?: 60,
-            autoSafeVolumeEnabled = prefs[Keys.AUTO_SAFE_VOLUME_ENABLED] ?: false,
+            safeVolumeCapPercent = (prefs[Keys.SAFE_VOLUME_CAP_PERCENT] ?: 60).coerceIn(40, 85),
+            autoSafeVolumeEnabled = prefs[Keys.AUTO_SAFE_VOLUME_ENABLED] ?: true,
+            strictVolumeLockEnabled = prefs[Keys.STRICT_VOLUME_LOCK_ENABLED] ?: true,
+            applyCapToSpeaker = prefs[Keys.APPLY_CAP_TO_SPEAKER] ?: false,
             extremeEarGuardEnabled = prefs[Keys.EXTREME_EAR_GUARD_ENABLED] ?: false,
             forceEarRestCooldownEnabled = prefs[Keys.FORCE_EAR_REST_COOLDOWN_ENABLED] ?: false,
             earRestEndsAtMillis = prefs[Keys.EAR_REST_ENDS_AT] ?: 0L,
             dailyEarBudgetMinutes = prefs[Keys.DAILY_EAR_BUDGET_MIN] ?: 120,
+
+            dailyDigestEnabled = prefs[Keys.DAILY_DIGEST_ENABLED] ?: true,
+            dailyDigestHour = (prefs[Keys.DAILY_DIGEST_HOUR] ?: 21).coerceIn(0, 23),
+            dailyDigestMinute = (prefs[Keys.DAILY_DIGEST_MINUTE] ?: 30).coerceIn(0, 59),
 
             extremeModeActive = prefs[Keys.EXTREME_MODE_ACTIVE] ?: false,
             extremeModeEndsAtMillis = prefs[Keys.EXTREME_MODE_ENDS_AT] ?: 0L,
@@ -362,12 +391,38 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setSafeVolumeCapPercent(percent: Int) {
         context.focusGuardDataStore.edit {
-            it[Keys.SAFE_VOLUME_CAP_PERCENT] = percent.coerceIn(40, 80)
+            it[Keys.SAFE_VOLUME_CAP_PERCENT] = percent.coerceIn(40, 85)
         }
     }
 
     suspend fun setAutoSafeVolumeEnabled(enabled: Boolean) {
         context.focusGuardDataStore.edit { it[Keys.AUTO_SAFE_VOLUME_ENABLED] = enabled }
+    }
+
+    suspend fun setStrictVolumeLockEnabled(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.STRICT_VOLUME_LOCK_ENABLED] = enabled }
+    }
+
+    suspend fun setApplyCapToSpeaker(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.APPLY_CAP_TO_SPEAKER] = enabled }
+    }
+
+    suspend fun setReentryCooldownMinutes(minutes: Int) {
+        context.focusGuardDataStore.edit {
+            it[Keys.REENTRY_COOLDOWN_MIN] = minutes.coerceIn(2, 30)
+        }
+    }
+
+    suspend fun setFlashRecallEnabled(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.FLASH_RECALL_ENABLED] = enabled }
+    }
+
+    suspend fun setDailyDigest(enabled: Boolean, hour: Int = 21, minute: Int = 30) {
+        context.focusGuardDataStore.edit {
+            it[Keys.DAILY_DIGEST_ENABLED] = enabled
+            it[Keys.DAILY_DIGEST_HOUR] = hour.coerceIn(0, 23)
+            it[Keys.DAILY_DIGEST_MINUTE] = minute.coerceIn(0, 59)
+        }
     }
 
     suspend fun setExtremeEarGuardEnabled(enabled: Boolean) {

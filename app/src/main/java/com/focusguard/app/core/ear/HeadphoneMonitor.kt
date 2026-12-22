@@ -1,6 +1,9 @@
 package com.focusguard.app.core.ear
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.database.ContentObserver
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
@@ -13,6 +16,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import com.focusguard.app.domain.ear.VolumeCeilingMath
 import com.focusguard.app.domain.ear.VolumeZone
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,15 +39,13 @@ data class AudioHealthSnapshot(
 )
 
 /**
- * Callback-driven headphone detector, safe-volume limiter, Call-Safe Media Auto-Pause,
- * and Extreme Audio Kill Switch.
+ * Zero-delay callback-driven headphone detector, strict safe-volume limiter,
+ * Call-Safe Media Auto-Pause, and Extreme Audio Kill Switch.
  *
- * STRICT CALL PROTECTION:
- * Before ANY audio focus or volume change, checks BOTH:
- * 1) audioManager.mode (IN_CALL, IN_COMMUNICATION, RINGTONE, CALL_SCREENING)
- * 2) audioManager.activePlaybackConfigurations (VOICE_COMMUNICATION, SIGNALLING, RINGTONE)
- * On API 31+, also registers OnModeChangedListener to instantly abandon focus if a call starts.
- * Never touches STREAM_VOICE_CALL, STREAM_RING, STREAM_ALARM, or call audio routing.
+ * Uses BOTH:
+ * - ContentObserver on Settings.System.CONTENT_URI
+ * - Dynamic BroadcastReceiver for android.media.VOLUME_CHANGED_ACTION
+ * Plus a 150ms re-check after clamping to defeat Bluetooth Absolute Volume step lag.
  */
 class HeadphoneMonitor(private val context: Context) {
 
@@ -54,9 +57,14 @@ class HeadphoneMonitor(private val context: Context) {
     val snapshot: StateFlow<AudioHealthSnapshot> = _snapshot.asStateFlow()
 
     @Volatile
-    private var safeVolumeCapPercent: Int = 60
+    var currentCapPercent: Int = 60
+        private set
     @Volatile
-    private var autoSafeVolumeEnabled: Boolean = false
+    private var autoSafeVolumeEnabled: Boolean = true
+    @Volatile
+    private var strictVolumeLockEnabled: Boolean = true
+    @Volatile
+    private var applyCapToSpeaker: Boolean = false
     @Volatile
     private var savedVolumeBeforeKill: Int? = null
     @Volatile
@@ -71,6 +79,7 @@ class HeadphoneMonitor(private val context: Context) {
     private var registered = false
     private var lastToastMillis = 0L
     private var modeListener: Any? = null
+    private var delayedRecheckRunnable: Runnable? = null
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
@@ -93,8 +102,27 @@ class HeadphoneMonitor(private val context: Context) {
 
     private val volumeObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
-            refreshState(enforceVolumeRules = true)
+            handleRealtimeVolumeEvent()
         }
+    }
+
+    private val volumeBroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_VOLUME_CHANGED) return
+            val stream = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+            if (stream == AudioManager.STREAM_MUSIC || stream == -1) {
+                handleRealtimeVolumeEvent()
+            }
+        }
+    }
+
+    private fun handleRealtimeVolumeEvent() {
+        refreshState(enforceVolumeRules = true)
+        // Re-check 150ms later to defeat Bluetooth Absolute Volume lag on wireless earbuds
+        delayedRecheckRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable { refreshState(enforceVolumeRules = true) }
+        delayedRecheckRunnable = r
+        mainHandler.postDelayed(r, 150L)
     }
 
     fun start() {
@@ -107,6 +135,13 @@ class HeadphoneMonitor(private val context: Context) {
                 Settings.System.CONTENT_URI,
                 true,
                 volumeObserver
+            )
+            val volFilter = IntentFilter(ACTION_VOLUME_CHANGED)
+            ContextCompat.registerReceiver(
+                context,
+                volumeBroadcastReceiver,
+                volFilter,
+                ContextCompat.RECEIVER_EXPORTED
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val listener = AudioManager.OnModeChangedListener { mode ->
@@ -129,10 +164,13 @@ class HeadphoneMonitor(private val context: Context) {
     fun stop() {
         if (!registered) return
         registered = false
+        delayedRecheckRunnable?.let { mainHandler.removeCallbacks(it) }
+        delayedRecheckRunnable = null
         runCatching {
             audioManager.unregisterAudioDeviceCallback(deviceCallback)
             audioManager.unregisterAudioPlaybackCallback(playbackCallback)
             context.contentResolver.unregisterContentObserver(volumeObserver)
+            context.unregisterReceiver(volumeBroadcastReceiver)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 (modeListener as? AudioManager.OnModeChangedListener)?.let {
                     audioManager.removeOnModeChangedListener(it)
@@ -157,16 +195,57 @@ class HeadphoneMonitor(private val context: Context) {
         return CallSafeAudioGuard.isCallOrVoiceActive(mode, usages)
     }
 
-    fun updateRules(autoSafeVolume: Boolean, safeCapPercent: Int) {
+    fun updateRules(
+        autoSafeVolume: Boolean,
+        safeCapPercent: Int,
+        strictVolumeLock: Boolean = strictVolumeLockEnabled,
+        capSpeaker: Boolean = applyCapToSpeaker
+    ) {
         autoSafeVolumeEnabled = autoSafeVolume
-        safeVolumeCapPercent = safeCapPercent.coerceIn(40, 80)
+        currentCapPercent = safeCapPercent.coerceIn(40, 85)
+        strictVolumeLockEnabled = strictVolumeLock
+        applyCapToSpeaker = capSpeaker
         if (autoSafeVolume) {
             refreshState(enforceVolumeRules = true)
         }
     }
 
+    /**
+     * Called directly from FocusAccessibilityService.onKeyEvent(KEYCODE_VOLUME_UP).
+     * Returns true to consume the hardware key event and prevent volume from exceeding cap.
+     */
+    fun interceptVolumeUpKeyIfNeeded(): Boolean {
+        val callActive = isCallOrVoiceActiveNow()
+        val connected = hasConnectedHeadphones()
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val shouldBlock = VolumeCeilingMath.shouldInterceptVolumeUpKey(
+            currentVolumeIndex = curVol,
+            maxStreamVolume = maxVol,
+            capPercent = currentCapPercent,
+            isHeadphonesConnected = connected,
+            strictVolumeLockEnabled = strictVolumeLockEnabled,
+            autoSafeVolumeEnabled = autoSafeVolumeEnabled,
+            isCallActive = callActive
+        )
+        if (shouldBlock) {
+            val ceiling = VolumeCeilingMath.maxAllowedIndex(maxVol, currentCapPercent)
+            if (curVol > ceiling) {
+                clampStreamMusicTo(ceiling, showUi = true)
+            }
+            return true
+        }
+        return false
+    }
+
     fun updateContinuousMinutes(minutes: Int) {
         _snapshot.value = _snapshot.value.copy(continuousListeningMinutes = minutes)
+    }
+
+    private fun hasConnectedHeadphones(): Boolean {
+        val outputs = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
+            .getOrDefault(emptyArray())
+        return outputs.any { isHeadphoneType(it.type) }
     }
 
     fun refreshState(enforceVolumeRules: Boolean = false): AudioHealthSnapshot {
@@ -188,7 +267,6 @@ class HeadphoneMonitor(private val context: Context) {
         var pct = ((curVol.toFloat() / maxVol.toFloat()) * 100f).toInt().coerceIn(0, 100)
 
         if (callActive) {
-            // Never alter media volume or hold focus during calls
             if (killSwitchActive || mediaPausedByGuard) {
                 releaseAllAudioFocusImmediately()
             }
@@ -196,15 +274,24 @@ class HeadphoneMonitor(private val context: Context) {
             if (System.currentTimeMillis() >= killSwitchEndsAt && killSwitchEndsAt > 0L) {
                 releaseAudioKillSwitch()
             } else if (curVol > 0) {
-                clampStreamMusicTo(0)
+                clampStreamMusicTo(0, showUi = false)
                 pct = 0
                 showRateLimitedToast("Extreme Audio Lock active — media muted")
             }
-        } else if (enforceVolumeRules && autoSafeVolumeEnabled && connected && pct > safeVolumeCapPercent) {
-            val targetVol = ((safeVolumeCapPercent / 100f) * maxVol).toInt().coerceIn(1, maxVol)
-            clampStreamMusicTo(targetVol)
-            pct = ((targetVol.toFloat() / maxVol.toFloat()) * 100f).toInt()
-            showRateLimitedToast("Volume gently capped at $safeVolumeCapPercent% to protect your hearing")
+        } else if (enforceVolumeRules && VolumeCeilingMath.shouldClamp(
+                currentVolumeIndex = curVol,
+                maxStreamVolume = maxVol,
+                capPercent = currentCapPercent,
+                isHeadphonesConnected = connected,
+                applyCapToSpeaker = applyCapToSpeaker,
+                autoSafeVolumeEnabled = autoSafeVolumeEnabled,
+                isCallActive = false
+            )
+        ) {
+            val targetVol = VolumeCeilingMath.maxAllowedIndex(maxVol, currentCapPercent)
+            clampStreamMusicTo(targetVol, showUi = true)
+            pct = ((targetVol.toFloat() / maxVol.toFloat()) * 100f).toInt().coerceIn(0, 100)
+            showRateLimitedToast("Safe Ear Cap · $currentCapPercent% Max")
         }
 
         val zone = when {
@@ -232,9 +319,7 @@ class HeadphoneMonitor(private val context: Context) {
     }
 
     /**
-     * Call-Safe Media-Only Auto-Pause:
-     * Requests AUDIOFOCUS_GAIN_TRANSIENT with USAGE_MEDIA + CONTENT_TYPE_MUSIC so Spotify,
-     * YouTube, Instagram Reels, and Apple Music pause automatically.
+     * Call-Safe Media-Only Auto-Pause (Spotify, YouTube, Reels, X, Apple Music).
      * STRICTLY aborts if any phone or VoIP call/ringtone is active.
      */
     fun pauseMediaSafely(): Boolean {
@@ -287,12 +372,6 @@ class HeadphoneMonitor(private val context: Context) {
         }
     }
 
-    /**
-     * Multi-layer Audio Kill Switch (Call-Safe, no root required):
-     * 1. Checks CallSafeAudioGuard — aborts completely if any call/VoIP is active.
-     * 2. Requests exclusive AUDIOFOCUS_GAIN (USAGE_MEDIA) to pause playing media.
-     * 3. Saves previous STREAM_MUSIC volume and clamps STREAM_MUSIC to 0.
-     */
     fun activateAudioKillSwitch(durationMillis: Long) {
         if (isCallOrVoiceActiveNow()) return
         val endsAt = System.currentTimeMillis() + durationMillis.coerceAtLeast(5_000L)
@@ -325,7 +404,7 @@ class HeadphoneMonitor(private val context: Context) {
                 killFocusRequest = req
                 audioManager.requestAudioFocus(req)
             }
-            clampStreamMusicTo(0)
+            clampStreamMusicTo(0, showUi = false)
             refreshState(enforceVolumeRules = false)
         }
     }
@@ -340,7 +419,7 @@ class HeadphoneMonitor(private val context: Context) {
             killFocusRequest = null
             savedVolumeBeforeKill?.let { previous ->
                 val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                clampStreamMusicTo(previous.coerceIn(0, maxVol))
+                clampStreamMusicTo(previous.coerceIn(0, maxVol), showUi = false)
             }
             savedVolumeBeforeKill = null
             refreshState(enforceVolumeRules = false)
@@ -354,16 +433,17 @@ class HeadphoneMonitor(private val context: Context) {
         }
     }
 
-    private fun clampStreamMusicTo(volumeIndex: Int) {
+    private fun clampStreamMusicTo(volumeIndex: Int, showUi: Boolean) {
         if (isCallOrVoiceActiveNow()) return
         runCatching {
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, volumeIndex, 0)
+            val flags = if (showUi) AudioManager.FLAG_SHOW_UI else 0
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, volumeIndex, flags)
         }
     }
 
     private fun showRateLimitedToast(message: String) {
         val now = System.currentTimeMillis()
-        if (now - lastToastMillis > 4_000L) {
+        if (now - lastToastMillis > 3_000L) {
             lastToastMillis = now
             mainHandler.post {
                 runCatching { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
@@ -398,5 +478,10 @@ class HeadphoneMonitor(private val context: Context) {
         } else {
             "Headphones"
         }
+    }
+
+    companion object {
+        const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
     }
 }

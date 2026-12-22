@@ -12,18 +12,21 @@ import org.junit.Test
 class OverlayThemeRulesTest {
 
     @Test
-    fun allAlertPopupCardAccentColorsAreCalmGreen() {
-        assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.CARD_SURFACE_HEX))
-        assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.CARD_INNER_HEX))
-        assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.CARD_BORDER_HEX))
+    fun flagshipGlassSheetUsesNeutralDarkSurfaceAndCalmEmeraldAccents() {
+        assertEquals("#151820", OverlayThemeTokens.CARD_SURFACE_HEX)
+        assertEquals("#1E222C", OverlayThemeTokens.CARD_INNER_HEX)
+        assertEquals("#F20B0D12", OverlayThemeTokens.BACKDROP_SOFT_DARK_DIM_HEX)
+        assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.CARD_ACCENT_HEX))
         assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.PRIMARY_BUTTON_HEX))
         assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.BREATHING_RING_HEX))
-        assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.BADGE_BG_HEX))
     }
 
     @Test
-    fun backdropDefaultsToFrostedPineAndSupportsAllNaturalModes() {
-        assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.backdropColorHexFor(OverlayBackdropStyle.FROSTED_PINE)))
+    fun backdropSupportsAllFrostedStyles() {
+        assertEquals(
+            OverlayThemeTokens.BACKDROP_FROSTED_PINE_HEX,
+            OverlayThemeTokens.backdropColorHexFor(OverlayBackdropStyle.FROSTED_PINE)
+        )
         assertEquals(
             OverlayThemeTokens.BACKDROP_SOFT_DARK_DIM_HEX,
             OverlayThemeTokens.backdropColorHexFor(OverlayBackdropStyle.SOFT_DARK_DIM)
@@ -35,12 +38,12 @@ class OverlayThemeRulesTest {
     }
 
     @Test
-    fun themeStudioHasTenPalettesFourSurfaceModesAndGlacierCobaltDefault() {
-        assertEquals(10, ThemeAccent.entries.size)
+    fun themeStudioHasTwelvePalettesFourSurfaceModesAndObsidianIceDefault() {
+        assertEquals(12, ThemeAccent.entries.size)
         assertEquals(4, SurfaceMode.entries.size)
-        val glacier = previewSwatchColor(ThemeAccent.GLACIER_COBALT)
-        assertTrue("Expected Glacier Cobalt primary to be blue-dominant", glacier.blue > glacier.red && glacier.blue > glacier.green)
-        val sage = previewSwatchColor(ThemeAccent.BOTANICAL_SAGE)
-        assertTrue("Expected Botanical Sage accent to be green-dominant", sage.green > sage.red && sage.green > sage.blue)
+        val ice = previewSwatchColor(ThemeAccent.OBSIDIAN_ICE_BLUE)
+        assertTrue("Expected Obsidian & Ice primary to be blue-dominant", ice.blue > ice.red && ice.blue > ice.green)
+        val euc = previewSwatchColor(ThemeAccent.EUCALYPTUS_STONE)
+        assertTrue("Expected Eucalyptus accent to be green-dominant", euc.green > euc.red && euc.green > euc.blue)
     }
 }

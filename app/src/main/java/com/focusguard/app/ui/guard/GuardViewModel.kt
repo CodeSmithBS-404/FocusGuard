@@ -219,12 +219,15 @@ class GuardViewModel(
         viewModelScope.launch { container.preferencesRepository.setForceEarRestCooldownEnabled(enabled) }
     }
 
-    // Extreme Measures controls
+    // Extreme Measures & Normal Mode Force-Exit controls
+    fun setNormalModeAutoForceExit(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setNormalModeAutoForceExit(enabled) }
+    }
+
     fun activateExtremeMode(
         context: Context,
         durationMinutes: Int,
         unlockMethod: ExtremeUnlockMethod,
-        antiBypass: Boolean,
         audioKill: Boolean
     ) {
         val endsAt = System.currentTimeMillis() + durationMinutes.coerceIn(5, 720) * 60_000L
@@ -233,7 +236,6 @@ class GuardViewModel(
                 active = true,
                 endsAtMillis = endsAt,
                 unlockMethod = unlockMethod,
-                antiBypass = antiBypass,
                 audioKill = audioKill
             )
             UsageMonitorService.start(context)

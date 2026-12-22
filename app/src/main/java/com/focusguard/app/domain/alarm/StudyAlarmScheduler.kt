@@ -14,6 +14,7 @@ object StudyAlarmScheduler {
     const val EXTRA_TASK_ID = "extra_task_id"
     const val EXTRA_TASK_TITLE = "extra_task_title"
     const val EXTRA_TASK_SUBJECT = "extra_task_subject"
+    const val EXTRA_IS_TEST = "extra_is_test"
 
     fun scheduleTask(context: Context, task: StudyTaskEntity) {
         if (task.isCompleted || task.id <= 0L) {
@@ -26,8 +27,63 @@ object StudyAlarmScheduler {
             return
         }
 
+        scheduleAtMillis(
+            context = context,
+            requestCode = task.id.toInt(),
+            triggerAtMillis = triggerAt,
+            taskId = task.id,
+            title = task.title,
+            subject = task.subject,
+            isTest = false
+        )
+    }
+
+    /**
+     * Schedules an explicit 10-second test AlarmManager reminder so the user can verify
+     * exact/inexact alarm delivery on their device immediately.
+     */
+    fun scheduleTestReminder(context: Context, delaySeconds: Long = 10L): Boolean {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pendingIntent = buildPendingIntent(context, task)
+        val triggerAt = System.currentTimeMillis() + delaySeconds.coerceAtLeast(3L) * 1000L
+        scheduleAtMillis(
+            context = context,
+            requestCode = 9901,
+            triggerAtMillis = triggerAt,
+            taskId = 9901L,
+            title = "10s AlarmManager Test Passed!",
+            subject = "FocusGuard Reminder Engine",
+            isTest = true
+        )
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            alarmManager.canScheduleExactAlarms()
+        } else {
+            true
+        }
+    }
+
+    private fun scheduleAtMillis(
+        context: Context,
+        requestCode: Int,
+        triggerAtMillis: Long,
+        taskId: Long,
+        title: String,
+        subject: String,
+        isTest: Boolean
+    ) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, TaskReminderReceiver::class.java).apply {
+            setPackage(context.packageName)
+            putExtra(EXTRA_TASK_ID, taskId)
+            putExtra(EXTRA_TASK_TITLE, title)
+            putExtra(EXTRA_TASK_SUBJECT, subject)
+            putExtra(EXTRA_IS_TEST, isTest)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             alarmManager.canScheduleExactAlarms()
@@ -39,20 +95,20 @@ object StudyAlarmScheduler {
             runCatching {
                 alarmManager.setExactAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
-                    triggerAt,
+                    triggerAtMillis,
                     pendingIntent
                 )
             }.onFailure {
                 alarmManager.setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
-                    triggerAt,
+                    triggerAtMillis,
                     pendingIntent
                 )
             }
         } else {
             alarmManager.setAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
-                triggerAt,
+                triggerAtMillis,
                 pendingIntent
             )
         }
@@ -61,7 +117,9 @@ object StudyAlarmScheduler {
     fun cancelTask(context: Context, taskId: Long) {
         if (taskId <= 0L) return
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, TaskReminderReceiver::class.java)
+        val intent = Intent(context, TaskReminderReceiver::class.java).apply {
+            setPackage(context.packageName)
+        }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             taskId.toInt(),
@@ -102,19 +160,5 @@ object StudyAlarmScheduler {
             }
         }
         return candidate.timeInMillis
-    }
-
-    private fun buildPendingIntent(context: Context, task: StudyTaskEntity): PendingIntent {
-        val intent = Intent(context, TaskReminderReceiver::class.java).apply {
-            putExtra(EXTRA_TASK_ID, task.id)
-            putExtra(EXTRA_TASK_TITLE, task.title)
-            putExtra(EXTRA_TASK_SUBJECT, task.subject)
-        }
-        return PendingIntent.getBroadcast(
-            context,
-            task.id.toInt(),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
     }
 }

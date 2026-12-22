@@ -39,7 +39,6 @@ object SmartModeHelper {
                     active = true,
                     endsAtMillis = System.currentTimeMillis() + 2 * 60 * 60_000L,
                     unlockMethod = ExtremeUnlockMethod.STUDY_QUIZ,
-                    antiBypass = true,
                     audioKill = true
                 )
                 prefs.setEarGuardEnabled(true)

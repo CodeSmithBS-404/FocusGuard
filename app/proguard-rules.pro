@@ -5,10 +5,9 @@
 -keep class * extends androidx.room.RoomDatabase
 -dontwarn androidx.room.paging.**
 
-# Keep BroadcastReceivers, Services, TileService, AccessibilityService, DeviceAdminReceiver, Widget
+# Keep BroadcastReceivers, Services, TileService, and Widget
 -keep class com.focusguard.app.domain.alarm.** { *; }
 -keep class com.focusguard.app.service.** { *; }
--keep class com.focusguard.app.admin.** { *; }
 -keep class com.focusguard.app.tile.** { *; }
 -keep class com.focusguard.app.widget.** { *; }
 

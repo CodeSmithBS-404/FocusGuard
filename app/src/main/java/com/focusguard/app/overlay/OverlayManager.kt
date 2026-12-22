@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.CountDownTimer
 import android.os.Handler
 import android.os.Looper
@@ -21,6 +22,12 @@ import com.focusguard.app.MainActivity
 import com.focusguard.app.core.notifications.NotificationHelper
 import com.focusguard.app.core.permissions.PermissionHelper
 
+/**
+ * Lightweight native-View WindowManager overlay engine.
+ * - Avoids ComposeView-in-Service ViewTreeLifecycleOwner crashes completely.
+ * - Always executes WindowManager add/remove calls on the Main thread.
+ * - Uses SYSTEM_ALERT_WINDOW to reliably float above Instagram/YouTube and force-exit to FocusGuard.
+ */
 class OverlayManager(private val context: Context) {
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -32,8 +39,39 @@ class OverlayManager(private val context: Context) {
     private fun canDraw(): Boolean = Settings.canDrawOverlays(context)
 
     fun dismiss() {
+        mainHandler.post { dismissInternal() }
+    }
+
+    /**
+     * Kicks the user out of the current distraction app directly into FocusGuard.
+     * Falls back to launching the Android Home screen if activity launch fails.
+     */
+    fun forceExitToFocusGuard(destination: String = "study") {
         mainHandler.post {
-            dismissInternal()
+            val focusIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(NotificationHelper.EXTRA_NAV_DESTINATION, destination)
+            }
+            val launched = runCatching {
+                context.startActivity(focusIntent)
+                true
+            }.getOrDefault(false)
+
+            if (!launched) {
+                forceExitToHome()
+            }
+        }
+    }
+
+    fun forceExitToHome() {
+        mainHandler.post {
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            runCatching { context.startActivity(homeIntent) }
         }
     }
 
@@ -45,8 +83,13 @@ class OverlayManager(private val context: Context) {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(18), dp(12), dp(18), dp(12))
-                background = roundedBg(Color.parseColor("#E61C262B"), dp(28).toFloat(), Color.parseColor("#E8B86D"), dp(1))
-                elevation = dp(10).toFloat()
+                background = roundedBg(
+                    Color.parseColor("#EE1C262B"),
+                    dp(28).toFloat(),
+                    Color.parseColor("#E8B86D"),
+                    dp(1)
+                )
+                elevation = dp(12).toFloat()
             }
 
             val textCol = LinearLayout(context).apply {
@@ -67,18 +110,7 @@ class OverlayManager(private val context: Context) {
             container.addView(textCol)
             container.setOnClickListener { dismiss() }
 
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = dp(48)
-                horizontalMargin = 0.04f
-            }
-
+            val params = topBannerParams(focusable = false, yOffsetDp = 48)
             addViewSafely(container, params)
             scheduleAutoDismiss(8_000L)
         }
@@ -102,18 +134,17 @@ class OverlayManager(private val context: Context) {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setPadding(dp(24), dp(42), dp(24), dp(32))
-                setBackgroundColor(Color.parseColor("#F50F1417"))
+                setBackgroundColor(Color.parseColor("#FA0F1417"))
             }
 
             root.addView(TextView(context).apply {
-                text = if (allowSnooze) "MINDFUL PAUSE" else "EXTREME FOCUS SHIELD"
+                text = if (allowSnooze) "OVER-APP INTERVENTION" else "EXTREME FOCUS SHIELD"
                 setTextColor(Color.parseColor("#E5857B"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
                 letterSpacing = 0.14f
                 gravity = Gravity.CENTER
             })
-
             root.addView(spacer(dp(10)))
 
             root.addView(TextView(context).apply {
@@ -123,7 +154,6 @@ class OverlayManager(private val context: Context) {
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
             })
-
             root.addView(TextView(context).apply {
                 text = reasonLabel
                 setTextColor(Color.parseColor("#9BAAB3"))
@@ -168,7 +198,7 @@ class OverlayManager(private val context: Context) {
             root.addView(spacer(dp(18)))
 
             val primaryBtn = Button(context).apply {
-                text = "Close & Study Now"
+                text = "Force Exit & Study"
                 isAllCaps = false
                 setTextColor(Color.parseColor("#0B291C"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
@@ -180,8 +210,8 @@ class OverlayManager(private val context: Context) {
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
                 setOnClickListener {
-                    dismiss()
-                    openFocusGuard("study")
+                    dismissInternal()
+                    forceExitToFocusGuard("study")
                 }
             }
             root.addView(primaryBtn)
@@ -195,14 +225,19 @@ class OverlayManager(private val context: Context) {
                     alpha = 0.55f
                     setTextColor(Color.parseColor("#E8EEF1"))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    background = roundedBg(Color.parseColor("#1F2A31"), dp(14).toFloat(), Color.parseColor("#34434D"), dp(1))
+                    background = roundedBg(
+                        Color.parseColor("#1F2A31"),
+                        dp(14).toFloat(),
+                        Color.parseColor("#34434D"),
+                        dp(1)
+                    )
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     )
                     setOnClickListener {
                         onSnooze()
-                        dismiss()
+                        dismissInternal()
                     }
                 }
                 root.addView(snoozeBtn)
@@ -232,6 +267,107 @@ class OverlayManager(private val context: Context) {
         }
     }
 
+    /**
+     * Strict Normal Mode: displays a 5-second countdown directly above the distraction app,
+     * then automatically force-exits into FocusGuard when the countdown hits 0.
+     */
+    fun showAutoForceExitCountdown(
+        appName: String,
+        reasonLabel: String,
+        nextTaskTitle: String,
+        pinnedNoteTitle: String,
+        countdownSeconds: Int = 5
+    ) {
+        if (!canDraw()) return
+        mainHandler.post {
+            dismissInternal()
+            val safeSecs = countdownSeconds.coerceIn(3, 15)
+
+            val root = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(26), dp(42), dp(26), dp(36))
+                setBackgroundColor(Color.parseColor("#FC0F1417"))
+            }
+
+            root.addView(TextView(context).apply {
+                text = "AUTO FORCE-EXIT"
+                setTextColor(Color.parseColor("#E5857B"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.14f
+                gravity = Gravity.CENTER
+            })
+            root.addView(spacer(dp(12)))
+
+            val countdownText = TextView(context).apply {
+                text = "${safeSecs}"
+                setTextColor(Color.parseColor("#E8B86D"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 64f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }
+            root.addView(countdownText)
+
+            val subtitleText = TextView(context).apply {
+                text = "Exiting $appName in ${safeSecs}s…"
+                setTextColor(Color.parseColor("#E8EEF1"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }
+            root.addView(subtitleText)
+
+            root.addView(spacer(dp(6)))
+            root.addView(TextView(context).apply {
+                text = reasonLabel
+                setTextColor(Color.parseColor("#9BAAB3"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                gravity = Gravity.CENTER
+            })
+
+            root.addView(spacer(dp(20)))
+            root.addView(infoCard("NEXT TASK", "#E8B86D", nextTaskTitle, ""))
+            root.addView(spacer(dp(10)))
+            root.addView(infoCard("PINNED NOTE", "#86C7A3", pinnedNoteTitle, ""))
+            root.addView(spacer(dp(22)))
+
+            root.addView(Button(context).apply {
+                text = "Force Exit Now"
+                isAllCaps = false
+                setTextColor(Color.parseColor("#0B291C"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                typeface = Typeface.DEFAULT_BOLD
+                background = roundedBg(Color.parseColor("#86C7A3"), dp(16).toFloat())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                setOnClickListener {
+                    dismissInternal()
+                    forceExitToFocusGuard("study")
+                }
+            })
+
+            addViewSafely(root, fullScreenParams())
+
+            activeTimer = object : CountDownTimer(safeSecs * 1_000L, 1_000L) {
+                override fun onTick(millisUntilFinished: Long) {
+                    val secs = ((millisUntilFinished + 999) / 1000).toInt().coerceAtLeast(1)
+                    countdownText.text = "$secs"
+                    subtitleText.text = "Exiting $appName in ${secs}s…"
+                }
+
+                override fun onFinish() {
+                    countdownText.text = "0"
+                    subtitleText.text = "Switching to FocusGuard…"
+                    dismissInternal()
+                    forceExitToFocusGuard("study")
+                }
+            }.start()
+        }
+    }
+
     fun showTaskDueOverlay(taskTitle: String, subject: String) {
         if (!canDraw()) return
         mainHandler.post {
@@ -240,8 +376,13 @@ class OverlayManager(private val context: Context) {
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(20), dp(16), dp(20), dp(16))
-                background = roundedBg(Color.parseColor("#F5171F24"), dp(22).toFloat(), Color.parseColor("#E5857B"), dp(2))
-                elevation = dp(12).toFloat()
+                background = roundedBg(
+                    Color.parseColor("#F7171F24"),
+                    dp(22).toFloat(),
+                    Color.parseColor("#E5857B"),
+                    dp(2)
+                )
+                elevation = dp(14).toFloat()
             }
 
             card.addView(TextView(context).apply {
@@ -269,45 +410,31 @@ class OverlayManager(private val context: Context) {
             card.addView(spacer(dp(12)))
 
             val btnRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            val dismissBtn = Button(context).apply {
+            btnRow.addView(Button(context).apply {
                 text = "Later"
                 isAllCaps = false
                 setTextColor(Color.parseColor("#9BAAB3"))
                 background = roundedBg(Color.parseColor("#1F2A31"), dp(12).toFloat())
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f).apply {
                     rightMargin = dp(8)
                 }
-                setOnClickListener { dismiss() }
-            }
-            val openBtn = Button(context).apply {
-                text = "Open Study"
+                setOnClickListener { dismissInternal() }
+            })
+            btnRow.addView(Button(context).apply {
+                text = "Force Exit & Study"
                 isAllCaps = false
                 setTextColor(Color.parseColor("#0B291C"))
                 typeface = Typeface.DEFAULT_BOLD
                 background = roundedBg(Color.parseColor("#86C7A3"), dp(12).toFloat())
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f)
                 setOnClickListener {
-                    dismiss()
-                    openFocusGuard("study")
+                    dismissInternal()
+                    forceExitToFocusGuard("study")
                 }
-            }
-            btnRow.addView(dismissBtn)
-            btnRow.addView(openBtn)
+            })
             card.addView(btnRow)
 
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = dp(56)
-                horizontalMargin = 0.04f
-            }
-
-            addViewSafely(card, params)
+            addViewSafely(card, topBannerParams(focusable = true, yOffsetDp = 56))
         }
     }
 
@@ -367,20 +494,13 @@ class OverlayManager(private val context: Context) {
 
             if (!pinnedNoteTitle.isNullOrBlank()) {
                 root.addView(spacer(dp(18)))
-                root.addView(
-                    infoCard(
-                        label = "PINNED STUDY NOTE",
-                        labelColor = "#86C7A3",
-                        title = pinnedNoteTitle,
-                        body = pinnedNoteBody.orEmpty()
-                    )
-                )
+                root.addView(infoCard("PINNED STUDY NOTE", "#86C7A3", pinnedNoteTitle, pinnedNoteBody.orEmpty()))
             }
 
             root.addView(spacer(dp(24)))
 
-            val backBtn = Button(context).apply {
-                text = "Return to FocusGuard"
+            root.addView(Button(context).apply {
+                text = "Force Exit to FocusGuard"
                 isAllCaps = false
                 setTextColor(Color.parseColor("#0B291C"))
                 typeface = Typeface.DEFAULT_BOLD
@@ -391,11 +511,10 @@ class OverlayManager(private val context: Context) {
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
                 setOnClickListener {
-                    dismiss()
-                    openFocusGuard("study")
+                    dismissInternal()
+                    forceExitToFocusGuard("study")
                 }
-            }
-            root.addView(backBtn)
+            })
 
             if (allowSnooze && !isExtreme) {
                 root.addView(spacer(dp(10)))
@@ -408,7 +527,7 @@ class OverlayManager(private val context: Context) {
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     )
-                    setOnClickListener { dismiss() }
+                    setOnClickListener { dismissInternal() }
                 })
             }
 
@@ -459,15 +578,15 @@ class OverlayManager(private val context: Context) {
             val btnRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             if (showBluetoothDisconnect) {
                 btnRow.addView(Button(context).apply {
-                    text = "Open Bluetooth Settings"
+                    text = "Bluetooth Settings"
                     isAllCaps = false
                     setTextColor(Color.parseColor("#E8EEF1"))
                     background = roundedBg(Color.parseColor("#1F2A31"), dp(12).toFloat())
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f).apply {
                         rightMargin = dp(8)
                     }
                     setOnClickListener {
-                        dismiss()
+                        dismissInternal()
                         PermissionHelper.launchSafely(context, PermissionHelper.bluetoothSettingsIntent())
                     }
                 })
@@ -479,23 +598,11 @@ class OverlayManager(private val context: Context) {
                 typeface = Typeface.DEFAULT_BOLD
                 background = roundedBg(Color.parseColor("#86C7A3"), dp(12).toFloat())
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f)
-                setOnClickListener { dismiss() }
+                setOnClickListener { dismissInternal() }
             })
             card.addView(btnRow)
 
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = dp(56)
-                horizontalMargin = 0.04f
-            }
-
-            addViewSafely(card, params)
+            addViewSafely(card, topBannerParams(focusable = true, yOffsetDp = 56))
         }
     }
 
@@ -549,7 +656,7 @@ class OverlayManager(private val context: Context) {
                     }
                     setOnClickListener {
                         onDurationPicked(mins)
-                        dismiss()
+                        dismissInternal()
                     }
                 })
             }
@@ -566,22 +673,14 @@ class OverlayManager(private val context: Context) {
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
                 setOnClickListener {
-                    dismiss()
-                    openFocusGuard("home")
+                    dismissInternal()
+                    forceExitToFocusGuard("home")
                 }
             })
             root.addView(card)
 
             addViewSafely(root, fullScreenParams())
         }
-    }
-
-    private fun openFocusGuard(destination: String) {
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(NotificationHelper.EXTRA_NAV_DESTINATION, destination)
-        }
-        runCatching { context.startActivity(intent) }
     }
 
     private fun scheduleAutoDismiss(delayMillis: Long) {
@@ -611,14 +710,33 @@ class OverlayManager(private val context: Context) {
         }
     }
 
+    private fun topBannerParams(focusable: Boolean, yOffsetDp: Int) = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        (if (focusable) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        y = dp(yOffsetDp)
+        horizontalMargin = 0.04f
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+    }
+
     private fun fullScreenParams() = WindowManager.LayoutParams(
         WindowManager.LayoutParams.MATCH_PARENT,
         WindowManager.LayoutParams.MATCH_PARENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.CENTER
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
     }
 
     private fun infoCard(label: String, labelColor: String, title: String, body: String): LinearLayout {

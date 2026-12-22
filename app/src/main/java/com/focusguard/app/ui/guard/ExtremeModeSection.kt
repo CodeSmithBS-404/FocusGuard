@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -21,7 +20,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -37,10 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.focusguard.app.core.permissions.PermissionHelper
-import com.focusguard.app.core.permissions.PermissionStatus
 import com.focusguard.app.core.prefs.ExtremeUnlockMethod
 import com.focusguard.app.core.prefs.GuardSettings
 import com.focusguard.app.data.local.entity.StudyNoteEntity
@@ -50,12 +45,10 @@ import kotlinx.coroutines.delay
 @Composable
 fun ExtremeModeSection(
     settings: GuardSettings,
-    permissions: PermissionStatus,
     notes: List<StudyNoteEntity>,
-    onActivate: (durationMinutes: Int, method: ExtremeUnlockMethod, antiBypass: Boolean, audioKill: Boolean) -> Unit,
+    onActivate: (durationMinutes: Int, method: ExtremeUnlockMethod, audioKill: Boolean) -> Unit,
     onUnlockConfirmed: () -> Unit
 ) {
-    val context = LocalContext.current
     var showSetupDialog by remember { mutableStateOf(false) }
     var showUnlockDialog by remember { mutableStateOf(false) }
 
@@ -87,30 +80,13 @@ fun ExtremeModeSection(
             )
             Text(
                 text = if (isActive) {
-                    "Zero-snooze hard lock active. Dialer, Contacts, SMS, Clock & Study Apps stay always whitelisted."
+                    "Zero-snooze hard lock active with Force-Exit. Dialer, Contacts, SMS, Clock & Study Apps stay always whitelisted."
                 } else {
-                    "Explicitly opt in to Hard App Lock (zero snooze), Audio Kill Switch, and optional Anti-Bypass shield."
+                    "Explicitly opt in to zero-snooze Hard App Lock, automatic Force-Exit, and the multi-layer Audio Kill Switch (Play-Protect clean, no Accessibility required)."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent()) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(if (permissions.hasAccessibilityEnabled) "Instant Mode ON" else "Enable Instant Mode", style = MaterialTheme.typography.labelSmall)
-                }
-                OutlinedButton(
-                    onClick = { PermissionHelper.launchSafely(context, PermissionHelper.deviceAdminIntent(context)) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(if (permissions.hasDeviceAdminEnabled) "Uninstall Shield ON" else "Uninstall Shield", style = MaterialTheme.typography.labelSmall)
-                }
-            }
 
             if (isActive) {
                 Button(
@@ -144,8 +120,8 @@ fun ExtremeModeSection(
         ExtremeActivateDialog(
             defaultMethod = settings.extremeUnlockMethod,
             onDismiss = { showSetupDialog = false },
-            onConfirm = { mins, method, antiBypass, audioKill ->
-                onActivate(mins, method, antiBypass, audioKill)
+            onConfirm = { mins, method, audioKill ->
+                onActivate(mins, method, audioKill)
                 showSetupDialog = false
             }
         )
@@ -169,11 +145,10 @@ fun ExtremeModeSection(
 private fun ExtremeActivateDialog(
     defaultMethod: ExtremeUnlockMethod,
     onDismiss: () -> Unit,
-    onConfirm: (Int, ExtremeUnlockMethod, Boolean, Boolean) -> Unit
+    onConfirm: (Int, ExtremeUnlockMethod, Boolean) -> Unit
 ) {
     var durationMinutes by remember { mutableIntStateOf(60) }
     var method by remember { mutableStateOf(defaultMethod) }
-    var antiBypass by remember { mutableStateOf(true) }
     var audioKill by remember { mutableStateOf(true) }
 
     AlertDialog(
@@ -216,14 +191,6 @@ private fun ExtremeActivateDialog(
                     Text("Audio Kill Switch on block", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = audioKill, onCheckedChange = { audioKill = it })
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Anti-Bypass Settings Shield", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = antiBypass, onCheckedChange = { antiBypass = it })
-                }
                 Text(
                     "Emergency Safety: Phone dialer, Contacts, SMS, Clock, and whitelisted Study Apps are NEVER blocked.",
                     style = MaterialTheme.typography.labelSmall,
@@ -234,7 +201,7 @@ private fun ExtremeActivateDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         confirmButton = {
             Button(
-                onClick = { onConfirm(durationMinutes, method, antiBypass, audioKill) },
+                onClick = { onConfirm(durationMinutes, method, audioKill) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError
@@ -320,7 +287,7 @@ private fun ExtremeUnlockChallengeDialog(
 
                     ExtremeUnlockMethod.PLEDGE_CHALLENGE -> {
                         Text(
-                            "Type this sentence character-for-character (paste disabled by rejecting jumps):",
+                            "Type this sentence character-for-character (paste disabled):",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
@@ -331,7 +298,6 @@ private fun ExtremeUnlockChallengeDialog(
                         OutlinedTextField(
                             value = pledgeInput,
                             onValueChange = { incoming ->
-                                // Block pasting multi-character chunks!
                                 if (incoming.length <= pledgeInput.length + 2) {
                                     pledgeInput = incoming
                                 }

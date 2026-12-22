@@ -120,16 +120,48 @@ fun GuardScreen(
         // System Health & Live Monitor Diagnostics Card
         item {
             SystemDiagnosticsCard(
+                container = container,
                 permissions = permissions,
                 isServiceRunning = uiState.isServiceRunning,
                 liveMonitor = uiState.liveMonitor,
                 audioSnapshot = uiState.audioSnapshot,
                 syncedEventCount = uiState.syncedEventCount,
                 extremeModeActive = settings.extremeModeActive && System.currentTimeMillis() < settings.extremeModeEndsAtMillis,
-                antiBypassEnabled = settings.antiBypassEnabled,
+                normalAutoForceExit = settings.normalModeAutoForceExit,
                 onRestartService = { viewModel.restartMonitorService(context) },
-                onOpenPermissions = onOpenPermissions
+                onOpenPermissions = onOpenPermissions,
+                onPermissionsChanged = { permissions = PermissionHelper.checkAll(context) }
             )
+        }
+
+        // Normal Mode Force-Exit Behavior
+        item {
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Normal Mode Force-Exit",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    HealthToggleRow(
+                        icon = Icons.Rounded.TouchApp,
+                        title = "Auto Force-Exit (Strict Normal)",
+                        subtitle = if (settings.normalModeAutoForceExit) {
+                            "5s countdown over Instagram, then auto-exits to FocusGuard."
+                        } else {
+                            "Off (Default): Pop-up with manual 'Force Exit & Study' + 10s snooze wait."
+                        },
+                        checked = settings.normalModeAutoForceExit,
+                        onCheckedChange = viewModel::setNormalModeAutoForceExit
+                    )
+                }
+            }
         }
 
         // Headphone & Ear Health Guard (WHO 60/60 Rule)
@@ -194,10 +226,9 @@ fun GuardScreen(
         item {
             ExtremeModeSection(
                 settings = settings,
-                permissions = permissions,
                 notes = uiState.allNotes,
-                onActivate = { mins, method, antiBypass, audioKill ->
-                    viewModel.activateExtremeMode(context, mins, method, antiBypass, audioKill)
+                onActivate = { mins, method, audioKill ->
+                    viewModel.activateExtremeMode(context, mins, method, audioKill)
                 },
                 onUnlockConfirmed = viewModel::deactivateExtremeMode
             )

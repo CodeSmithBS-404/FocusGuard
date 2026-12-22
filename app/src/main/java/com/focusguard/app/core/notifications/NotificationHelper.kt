@@ -1,12 +1,15 @@
 package com.focusguard.app.core.notifications
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -16,11 +19,10 @@ import com.focusguard.app.R
 
 object NotificationHelper {
 
-    const val CHANNEL_MONITOR = "focusguard_monitor"
-    const val CHANNEL_REMINDERS = "focusguard_reminders"
-    const val CHANNEL_EYE_CARE = "focusguard_eye_care"
-    const val CHANNEL_EAR_HEALTH = "focusguard_ear_health"
-    const val CHANNEL_BEDTIME = "focusguard_bedtime"
+    // Consolidated high-priority heads-up channel for all user-facing alerts
+    const val CHANNEL_ALERTS_HIGH = "focus_alerts_high"
+    // Silent ongoing channel strictly for the persistent ForegroundService notification
+    const val CHANNEL_MONITOR_ONGOING = "focus_monitor_ongoing"
 
     const val EXTRA_NAV_DESTINATION = "extra_nav_destination"
 
@@ -29,60 +31,49 @@ object NotificationHelper {
     const val NOTIF_ID_EAR_HEALTH = 2501
     const val NOTIF_ID_BEDTIME = 3001
     const val NOTIF_ID_POMODORO = 4001
+    const val NOTIF_ID_SCROLL_ALERT = 4501
+    const val NOTIF_ID_TEST = 9001
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
+        val defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        val alertsChannel = NotificationChannel(
+            CHANNEL_ALERTS_HIGH,
+            "FocusGuard Alerts",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Heads-up alerts for study reminders, scroll limits, 20-20-20 eye breaks, and ear health warnings."
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0L, 250L, 120L, 250L)
+            enableLights(true)
+            setSound(defaultSound, audioAttrs)
+            setShowBadge(true)
+        }
+
         val monitorChannel = NotificationChannel(
-            CHANNEL_MONITOR,
-            "Usage & Ear Monitor",
+            CHANNEL_MONITOR_ONGOING,
+            "FocusGuard Monitor",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Keeps FocusGuard's anti-doomscroll and headphone safety monitor active."
+            description = "Silent persistent status for the background usage & ear health monitor."
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             setShowBadge(false)
+            enableVibration(false)
+            setSound(null, null)
         }
 
-        val reminderChannel = NotificationChannel(
-            CHANNEL_REMINDERS,
-            "Study Reminders",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Exact alarms for scheduled study tasks and focus milestones."
-            enableVibration(true)
-        }
-
-        val eyeCareChannel = NotificationChannel(
-            CHANNEL_EYE_CARE,
-            "20-20-20 Eye Care",
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = "Doctor-recommended eye rest reminders every 20 minutes of screen time."
-        }
-
-        val earHealthChannel = NotificationChannel(
-            CHANNEL_EAR_HEALTH,
-            "Headphone & Ear Health",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "WHO 60/60 safe listening alerts and high-volume hearing risk warnings."
-            enableVibration(true)
-        }
-
-        val bedtimeChannel = NotificationChannel(
-            CHANNEL_BEDTIME,
-            "Bedtime Wind-Down",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Sleep hygiene reminders and strict guard activation before bedtime."
-        }
-
-        manager.createNotificationChannels(
-            listOf(monitorChannel, reminderChannel, eyeCareChannel, earHealthChannel, bedtimeChannel)
-        )
+        manager.createNotificationChannels(listOf(alertsChannel, monitorChannel))
     }
 
-    fun canPostNotifications(context: Context): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    fun canPostNotifications(context: Context): Boolean {
+        val runtimeGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
@@ -90,6 +81,9 @@ object NotificationHelper {
         } else {
             true
         }
+        if (!runtimeGranted) return false
+        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
 
     fun createOpenAppPendingIntent(
         context: Context,
@@ -97,7 +91,9 @@ object NotificationHelper {
         requestCode: Int
     ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_NAV_DESTINATION, destination)
         }
         return PendingIntent.getActivity(
@@ -108,144 +104,153 @@ object NotificationHelper {
         )
     }
 
+    private fun postHighPriorityAlert(
+        context: Context,
+        notificationId: Int,
+        title: String,
+        body: String,
+        destination: String,
+        category: String = NotificationCompat.CATEGORY_REMINDER,
+        actionLabel: String? = null
+    ) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS_HIGH)
+            .setSmallIcon(R.drawable.ic_stat_focusguard)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setCategory(category)
+            .setAutoCancel(true)
+            .setContentIntent(createOpenAppPendingIntent(context, destination, notificationId))
+
+        if (actionLabel != null) {
+            builder.addAction(
+                0,
+                actionLabel,
+                createOpenAppPendingIntent(context, destination, notificationId + 1)
+            )
+        }
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        }
+    }
+
     fun showTaskReminderNotification(
         context: Context,
         taskId: Long,
         title: String,
         subject: String
     ) {
-        if (!canPostNotifications(context)) return
-        ensureChannels(context)
-
         val body = if (subject.isNotBlank()) {
             "$subject — Time to switch back and focus."
         } else {
             "Your scheduled study reminder is due now."
         }
+        postHighPriorityAlert(
+            context = context,
+            notificationId = (5000 + (kotlin.math.abs(taskId) % 1000)).toInt(),
+            title = "Study Reminder: $title",
+            body = body,
+            destination = "study",
+            category = NotificationCompat.CATEGORY_REMINDER,
+            actionLabel = "Open Study"
+        )
+    }
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Study Reminder: $title")
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setAutoCancel(true)
-            .setContentIntent(createOpenAppPendingIntent(context, "study", taskId.toInt()))
-            .build()
-
-        runCatching {
-            NotificationManagerCompat.from(context).notify(
-                (5000 + (taskId % 1000)).toInt(),
-                notification
-            )
-        }
+    fun showScrollWarningNotification(context: Context, appName: String, elapsedMinutes: Int) {
+        postHighPriorityAlert(
+            context = context,
+            notificationId = NOTIF_ID_SCROLL_ALERT,
+            title = "Scroll Limit: ${elapsedMinutes}m on $appName",
+            body = "Time to pause and return to your study focus.",
+            destination = "study",
+            category = NotificationCompat.CATEGORY_ALARM,
+            actionLabel = "Study Now"
+        )
     }
 
     fun showPomodoroCompleteNotification(context: Context, completedFocus: Boolean, nextMinutes: Int) {
-        if (!canPostNotifications(context)) return
-        ensureChannels(context)
-
         val title = if (completedFocus) "Focus session complete!" else "Break is over"
         val body = if (completedFocus) {
             "Great work. Take a $nextMinutes-minute recharge break away from scrolling."
         } else {
             "Ready for another $nextMinutes-minute focused study block?"
         }
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(createOpenAppPendingIntent(context, "study", NOTIF_ID_POMODORO))
-            .build()
-
-        runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID_POMODORO, notification)
-        }
+        postHighPriorityAlert(
+            context = context,
+            notificationId = NOTIF_ID_POMODORO,
+            title = title,
+            body = body,
+            destination = "study",
+            category = NotificationCompat.CATEGORY_ALARM
+        )
     }
 
     fun showEyeCareNotification(context: Context, isMicroBreakPrompt: Boolean = true) {
-        if (!canPostNotifications(context)) return
-        ensureChannels(context)
-
-        val body = "Look at something 20 feet away for 20 seconds to relax your eyes and prevent strain."
-        val builder = NotificationCompat.Builder(context, CHANNEL_EYE_CARE)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("20-20-20 Eye Break")
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .setContentIntent(createOpenAppPendingIntent(context, "guard", NOTIF_ID_EYE_CARE))
-
-        if (isMicroBreakPrompt) {
-            builder.addAction(
-                0,
-                "Start 20s Break",
-                createOpenAppPendingIntent(context, "home", NOTIF_ID_EYE_CARE + 1)
-            )
-        }
-
-        runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID_EYE_CARE, builder.build())
-        }
+        postHighPriorityAlert(
+            context = context,
+            notificationId = NOTIF_ID_EYE_CARE,
+            title = "20-20-20 Eye Break",
+            body = "Look at something 20 feet away for 20 seconds to relax your eyes and prevent strain.",
+            destination = "home",
+            category = NotificationCompat.CATEGORY_REMINDER,
+            actionLabel = if (isMicroBreakPrompt) "Start 20s Break" else null
+        )
     }
 
     fun showEarHealthNotification(context: Context, title: String, body: String) {
-        if (!canPostNotifications(context)) return
-        ensureChannels(context)
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_EAR_HEALTH)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setAutoCancel(true)
-            .setContentIntent(createOpenAppPendingIntent(context, "guard", NOTIF_ID_EAR_HEALTH))
-            .build()
-
-        runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID_EAR_HEALTH, notification)
-        }
+        postHighPriorityAlert(
+            context = context,
+            notificationId = NOTIF_ID_EAR_HEALTH,
+            title = title,
+            body = body,
+            destination = "guard",
+            category = NotificationCompat.CATEGORY_ALARM
+        )
     }
 
     fun showBedtimeWindDownNotification(context: Context, bedtimeFormatted: String) {
-        if (!canPostNotifications(context)) return
-        ensureChannels(context)
+        postHighPriorityAlert(
+            context = context,
+            notificationId = NOTIF_ID_BEDTIME,
+            title = "Bedtime Wind-Down Started",
+            body = "Target bedtime is $bedtimeFormatted. Strict distraction guard is now active to protect sleep.",
+            destination = "guard",
+            category = NotificationCompat.CATEGORY_REMINDER
+        )
+    }
 
-        val body = "Your target bedtime is $bedtimeFormatted. Strict distraction guard is now active to protect melatonin & deep sleep."
-        val notification = NotificationCompat.Builder(context, CHANNEL_BEDTIME)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Bedtime Wind-Down Started")
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(createOpenAppPendingIntent(context, "guard", NOTIF_ID_BEDTIME))
-            .build()
-
-        runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID_BEDTIME, notification)
-        }
+    fun showTestNotification(context: Context, title: String, body: String, notificationId: Int = NOTIF_ID_TEST) {
+        postHighPriorityAlert(
+            context = context,
+            notificationId = notificationId,
+            title = title,
+            body = body,
+            destination = "guard",
+            category = NotificationCompat.CATEGORY_REMINDER,
+            actionLabel = "Open Guard"
+        )
     }
 
     fun buildMonitorForegroundNotification(
         context: Context,
         statusText: String
-    ): android.app.Notification {
+    ): Notification {
         ensureChannels(context)
-        return NotificationCompat.Builder(context, CHANNEL_MONITOR)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+        return NotificationCompat.Builder(context, CHANNEL_MONITOR_ONGOING)
+            .setSmallIcon(R.drawable.ic_stat_focusguard)
             .setContentTitle("FocusGuard Active")
             .setContentText(statusText)
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(createOpenAppPendingIntent(context, "home", NOTIF_ID_MONITOR))
             .build()

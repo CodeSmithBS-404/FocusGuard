@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -11,12 +13,23 @@ permissions:
 
 jobs:
   build:
-    name: Assemble Debug APK
+    name: Test & Build Versioned APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Read app version from version.properties
+        id: version
+        run: |
+          source version.properties
+          VERSION_NAME="${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH}"
+          APK_NAME="FocusGuard-v${VERSION_NAME}-b${VERSION_CODE}.apk"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Resolved build: ${APK_NAME}"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -42,23 +55,51 @@ jobs:
       - name: Run Unit Tests & Build Debug APK
         run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
 
-      - name: Upload Debug APK Artifact
+      - name: Rename APK with Version & Build Code
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/${{ steps.version.outputs.apk_name }}"
+          ls -lh dist/
+
+      - name: Upload Versioned APK Artifact (7-day retention)
         uses: actions/upload-artifact@v4
         with:
-          name: FocusGuard-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 30
+          name: FocusGuard-v${{ steps.version.outputs.version_name }}-b${{ steps.version.outputs.version_code }}
+          path: dist/${{ steps.version.outputs.apk_name }}
+          retention-days: 7
           if-no-files-found: error
 
-      - name: Create/Update Pre-Release with APK
+      - name: Extract Changelog Notes for Tagged Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: notes
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          awk "/^## \[${VER}\]/{flag=1; next} /^## \[/{flag=0} flag" CHANGELOG.md > release_notes.md
+          if [ ! -s release_notes.md ]; then
+            echo "Automated release build for ${TAG} (Build ${{ steps.version.outputs.version_code }})." > release_notes.md
+          fi
+          cat release_notes.md
+
+      - name: Create Tagged GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "FocusGuard ${{ github.ref_name }} (Build ${{ steps.version.outputs.version_code }})"
+          body_path: release_notes.md
+          prerelease: false
+          make_latest: "true"
+          files: dist/${{ steps.version.outputs.apk_name }}
+
+      - name: Update Rolling Dev Pre-Release on main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dev-latest
-          name: "FocusGuard Latest Dev Build"
+          name: "FocusGuard Dev Build v${{ steps.version.outputs.version_name }} (b${{ steps.version.outputs.version_code }})"
           body: |
-            Automated debug APK built from commit `${{ github.sha }}`.
-            Download `app-debug.apk` below to install on your Android phone.
+            Automated signed debug APK built from `main` (`${{ github.sha }}`).
+            Download `${{ steps.version.outputs.apk_name }}` below — uses the consistent dev keystore so updates install cleanly without losing data.
           prerelease: true
           make_latest: "false"
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: dist/${{ steps.version.outputs.apk_name }}

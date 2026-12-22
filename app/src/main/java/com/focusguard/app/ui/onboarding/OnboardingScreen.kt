@@ -222,7 +222,12 @@ fun OnboardingScreen(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
         ) {
-            AnimatedContent(
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (uiState.currentStep == 0) {
+                    com.focusguard.app.ui.components.OnboardingHeroIllustration()
+                    Spacer(Modifier.height(10.dp))
+                }
+                AnimatedContent(
                 targetState = uiState.currentStep,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "onboarding_step"
@@ -306,6 +311,7 @@ fun OnboardingScreen(
                         }
                     )
                 }
+            }
             }
         }
 

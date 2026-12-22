@@ -536,11 +536,15 @@ private fun TasksTabContent(
 
     if (tasks.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                text = "No study reminders yet. Tap + to add one.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                com.focusguard.app.ui.components.EmptyTasksIllustration()
+                Text("No study reminders yet", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Tap + to schedule AlarmManager study reminders.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         return
     }
@@ -559,12 +563,37 @@ private fun TasksTabContent(
                 )
             }
             items(upcoming, key = { it.id }) { task ->
-                TaskCard(
-                    task = task,
-                    formattedDue = formatter.format(Date(task.dueAtMillis)),
-                    onToggleComplete = { onToggleComplete(task) },
-                    onDelete = { onDelete(task) }
+                val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState(
+                    confirmValueChange = { value ->
+                        if (value == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd) {
+                            onToggleComplete(task)
+                        }
+                        false
+                    }
                 )
+                androidx.compose.material3.SwipeToDismissBox(
+                    state = dismissState,
+                    enableDismissFromEndToStart = false,
+                    backgroundContent = {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 20.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text("Complete", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                ) {
+                    TaskCard(
+                        task = task,
+                        formattedDue = formatter.format(Date(task.dueAtMillis)),
+                        onToggleComplete = { onToggleComplete(task) },
+                        onDelete = { onDelete(task) }
+                    )
+                }
             }
         }
 

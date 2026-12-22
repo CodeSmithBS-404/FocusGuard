@@ -44,6 +44,21 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Prepare Permanent Signing Keystore (Secrets Override Supported)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Using ANDROID_KEYSTORE_BASE64 from GitHub Secrets."
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/focusguard-release.jks"
+            echo "FOCUSGUARD_STORE_FILE=$RUNNER_TEMP/focusguard-release.jks" >> "$GITHUB_ENV"
+          else
+            echo "Using repository persistent signing keystore: app/signing/focusguard-dev.jks"
+          fi
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -53,13 +68,22 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Unit Tests & Build Debug APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
 
-      - name: Rename APK with Version & Build Code
+      - name: Rename APK & Print Signing SHA-256 Fingerprint
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/${{ steps.version.outputs.apk_name }}"
-          ls -lh dist/
+          APK_PATH="dist/${{ steps.version.outputs.apk_name }}"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK_PATH"
+          ls -lh "$APK_PATH"
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)
+          echo "=== APK SIGNING CERTIFICATE FINGERPRINT ==="
+          "$APKSIGNER" verify --print-certs "$APK_PATH"
+          echo "==========================================="
 
       - name: Upload Versioned APK Artifact (7-day retention)
         uses: actions/upload-artifact@v4
@@ -98,8 +122,8 @@ jobs:
           tag_name: dev-latest
           name: "FocusGuard Dev Build v${{ steps.version.outputs.version_name }} (b${{ steps.version.outputs.version_code }})"
           body: |
-            Automated signed debug APK built from `main` (`${{ github.sha }}`).
-            Download `${{ steps.version.outputs.apk_name }}` below — uses the consistent dev keystore so updates install cleanly without losing data.
+            Automated signed APK built from `main` (`${{ github.sha }}`).
+            Download `${{ steps.version.outputs.apk_name }}` below — signed with the permanent keystore so updates install cleanly in-place with zero data loss.
           prerelease: true
           make_latest: "false"
           files: dist/${{ steps.version.outputs.apk_name }}

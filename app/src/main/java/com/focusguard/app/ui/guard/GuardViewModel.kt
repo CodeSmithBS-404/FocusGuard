@@ -228,6 +228,7 @@ class GuardViewModel(
         context: Context,
         durationMinutes: Int,
         unlockMethod: ExtremeUnlockMethod,
+        antiBypass: Boolean,
         audioKill: Boolean
     ) {
         val endsAt = System.currentTimeMillis() + durationMinutes.coerceIn(5, 720) * 60_000L
@@ -236,6 +237,7 @@ class GuardViewModel(
                 active = true,
                 endsAtMillis = endsAt,
                 unlockMethod = unlockMethod,
+                antiBypass = antiBypass,
                 audioKill = audioKill
             )
             UsageMonitorService.start(context)

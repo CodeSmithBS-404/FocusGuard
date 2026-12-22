@@ -117,7 +117,7 @@ object NotificationHelper {
         ensureChannels(context)
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS_HIGH)
-            .setSmallIcon(R.drawable.ic_stat_focusguard)
+            .setSmallIcon(R.drawable.ic_notification_status)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -244,7 +244,7 @@ object NotificationHelper {
     ): Notification {
         ensureChannels(context)
         return NotificationCompat.Builder(context, CHANNEL_MONITOR_ONGOING)
-            .setSmallIcon(R.drawable.ic_stat_focusguard)
+            .setSmallIcon(R.drawable.ic_notification_status)
             .setContentTitle("FocusGuard Active")
             .setContentText(statusText)
             .setOngoing(true)

@@ -12,4 +12,4 @@
 *.aab
 *.keystore
 *.jks
-!app/signing/focusguard-dev.keystore
+!app/signing/focusguard-dev.jks

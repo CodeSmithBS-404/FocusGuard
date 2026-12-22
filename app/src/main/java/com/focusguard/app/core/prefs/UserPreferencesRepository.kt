@@ -63,6 +63,7 @@ data class GuardSettings(
     val extremeModeActive: Boolean = false,
     val extremeModeEndsAtMillis: Long = 0L,
     val extremeUnlockMethod: ExtremeUnlockMethod = ExtremeUnlockMethod.PLEDGE_CHALLENGE,
+    val antiBypassEnabled: Boolean = false,
     val normalModeAutoForceExit: Boolean = false,
     val whitelistedStudyApps: Set<String> = emptySet(),
     val extremeAudioKillEnabled: Boolean = true,
@@ -71,9 +72,10 @@ data class GuardSettings(
     val earnedBreakSeconds: Long = 0L,
     val studyEarnFocusMinutes: Int = 25,
     val studyEarnBreakMinutes: Int = 10,
-    // Smart Modes, Soundscape & Streaks
+    // Smart Modes, Soundscape, Theme & Streaks
     val activeSmartMode: SmartModePreset = SmartModePreset.NONE,
     val soundscapeMode: SoundscapeMode = SoundscapeMode.OFF,
+    val darkThemeEnabled: Boolean = true,
     val currentStudyStreakDays: Int = 0,
     val longestStudyStreakDays: Int = 0,
     val lastStudyDateKey: String = ""
@@ -107,6 +109,7 @@ class UserPreferencesRepository(private val context: Context) {
         val EXTREME_MODE_ACTIVE = booleanPreferencesKey("extreme_mode_active")
         val EXTREME_MODE_ENDS_AT = longPreferencesKey("extreme_mode_ends_at")
         val EXTREME_UNLOCK_METHOD = stringPreferencesKey("extreme_unlock_method")
+        val ANTI_BYPASS_ENABLED = booleanPreferencesKey("anti_bypass_enabled")
         val NORMAL_MODE_AUTO_FORCE_EXIT = booleanPreferencesKey("normal_mode_auto_force_exit")
         val WHITELISTED_STUDY_APPS = stringSetPreferencesKey("whitelisted_study_apps")
         val EXTREME_AUDIO_KILL_ENABLED = booleanPreferencesKey("extreme_audio_kill_enabled")
@@ -118,6 +121,7 @@ class UserPreferencesRepository(private val context: Context) {
 
         val ACTIVE_SMART_MODE = stringPreferencesKey("active_smart_mode")
         val SOUNDSCAPE_MODE = stringPreferencesKey("soundscape_mode")
+        val DARK_THEME_ENABLED = booleanPreferencesKey("dark_theme_enabled")
         val CURRENT_STREAK_DAYS = intPreferencesKey("current_streak_days")
         val LONGEST_STREAK_DAYS = intPreferencesKey("longest_streak_days")
         val LAST_STUDY_DATE_KEY = stringPreferencesKey("last_study_date_key")
@@ -152,6 +156,7 @@ class UserPreferencesRepository(private val context: Context) {
             extremeUnlockMethod = prefs[Keys.EXTREME_UNLOCK_METHOD]
                 ?.let { runCatching { ExtremeUnlockMethod.valueOf(it) }.getOrNull() }
                 ?: ExtremeUnlockMethod.PLEDGE_CHALLENGE,
+            antiBypassEnabled = prefs[Keys.ANTI_BYPASS_ENABLED] ?: false,
             normalModeAutoForceExit = prefs[Keys.NORMAL_MODE_AUTO_FORCE_EXIT] ?: false,
             whitelistedStudyApps = prefs[Keys.WHITELISTED_STUDY_APPS] ?: emptySet(),
             extremeAudioKillEnabled = prefs[Keys.EXTREME_AUDIO_KILL_ENABLED] ?: true,
@@ -167,6 +172,7 @@ class UserPreferencesRepository(private val context: Context) {
             soundscapeMode = prefs[Keys.SOUNDSCAPE_MODE]
                 ?.let { runCatching { SoundscapeMode.valueOf(it) }.getOrNull() }
                 ?: SoundscapeMode.OFF,
+            darkThemeEnabled = prefs[Keys.DARK_THEME_ENABLED] ?: true,
             currentStudyStreakDays = prefs[Keys.CURRENT_STREAK_DAYS] ?: 0,
             longestStudyStreakDays = prefs[Keys.LONGEST_STREAK_DAYS] ?: 0,
             lastStudyDateKey = prefs[Keys.LAST_STUDY_DATE_KEY] ?: ""
@@ -240,14 +246,20 @@ class UserPreferencesRepository(private val context: Context) {
         active: Boolean,
         endsAtMillis: Long = 0L,
         unlockMethod: ExtremeUnlockMethod? = null,
+        antiBypass: Boolean? = null,
         audioKill: Boolean? = null
     ) {
         context.focusGuardDataStore.edit { prefs ->
             prefs[Keys.EXTREME_MODE_ACTIVE] = active
             prefs[Keys.EXTREME_MODE_ENDS_AT] = if (active) endsAtMillis else 0L
             if (unlockMethod != null) prefs[Keys.EXTREME_UNLOCK_METHOD] = unlockMethod.name
+            if (antiBypass != null) prefs[Keys.ANTI_BYPASS_ENABLED] = antiBypass
             if (audioKill != null) prefs[Keys.EXTREME_AUDIO_KILL_ENABLED] = audioKill
         }
+    }
+
+    suspend fun setDarkThemeEnabled(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.DARK_THEME_ENABLED] = enabled }
     }
 
     suspend fun setNormalModeAutoForceExit(enabled: Boolean) {

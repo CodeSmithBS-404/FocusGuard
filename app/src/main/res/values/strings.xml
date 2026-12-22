@@ -1,5 +1,8 @@
 <resources>
     <string name="app_name">FocusGuard</string>
+    <string name="accessibility_service_description">Opt-in Instant Guard &amp; Anti-Bypass detector for FocusGuard. Reads ONLY the active app package name on window changes (canRetrieveWindowContent=false — never reads screen text, messages, or passwords) and protects App Info/Force Stop strictly during active Extreme Mode.</string>
+    <string name="device_admin_label">FocusGuard Uninstall Lock</string>
+    <string name="device_admin_description">Optional uninstall protection while Extreme Mode is active. Can be disabled in 1 tap from FocusGuard once Extreme Mode ends.</string>
     <string name="qs_tile_label">FocusGuard</string>
     <string name="widget_description">Shows today\'s Screen Health Score, Ear Health status, Study Streak, and a 1-tap Pomodoro launcher.</string>
 </resources>

@@ -167,15 +167,23 @@ fun NotesScreen(container: AppContainer) {
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = if (uiState.searchQuery.isBlank()) {
-                            "No notes yet. Tap + to create your first study note."
-                        } else {
-                            "No notes match \"${uiState.searchQuery}\"."
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        com.focusguard.app.ui.components.EmptyNotesIllustration()
+                        Text(
+                            text = if (uiState.searchQuery.isBlank()) {
+                                "No study notes yet"
+                            } else {
+                                "No notes match \"${uiState.searchQuery}\""
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Tap + to capture ideas, checklists & pin one to scroll pop-ups.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
@@ -270,7 +278,7 @@ private fun NoteCard(
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = "PINNED FOCUS",
+                                text = "PINNED TO POP-UP",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )

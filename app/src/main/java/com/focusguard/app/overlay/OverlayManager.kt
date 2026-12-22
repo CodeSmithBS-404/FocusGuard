@@ -134,54 +134,61 @@ class OverlayManager(private val context: Context) {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setPadding(dp(24), dp(42), dp(24), dp(32))
-                setBackgroundColor(Color.parseColor("#FA0F1417"))
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        Color.parseColor("#FA0E2620"),
+                        Color.parseColor("#FC0B0F14"),
+                        Color.parseColor("#FC090D12")
+                    )
+                )
             }
 
             root.addView(TextView(context).apply {
-                text = if (allowSnooze) "OVER-APP INTERVENTION" else "EXTREME FOCUS SHIELD"
-                setTextColor(Color.parseColor("#E5857B"))
+                text = if (allowSnooze) "MINDFUL PAUSE" else "EXTREME FOCUS SHIELD"
+                setTextColor(Color.parseColor(if (allowSnooze) "#34D399" else "#FB7185"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.14f
+                letterSpacing = 0.16f
                 gravity = Gravity.CENTER
             })
             root.addView(spacer(dp(10)))
 
+            if (allowSnooze) {
+                val breathCircle = View(context).apply {
+                    background = roundedBg(Color.parseColor("#2A34D399"), dp(48).toFloat(), Color.parseColor("#6634D399"), dp(2))
+                    layoutParams = LinearLayout.LayoutParams(dp(72), dp(72)).apply {
+                        gravity = Gravity.CENTER_HORIZONTAL
+                    }
+                }
+                root.addView(breathCircle)
+                breathCircle.animate().scaleX(1.26f).scaleY(1.26f).alpha(0.75f).setDuration(4200L).withEndAction {
+                    breathCircle.animate().scaleX(0.9f).scaleY(0.9f).alpha(1f).setDuration(4200L).start()
+                }.start()
+                root.addView(spacer(dp(14)))
+            }
+
             root.addView(TextView(context).apply {
                 text = "$elapsedMinutes min on $appName"
-                setTextColor(Color.parseColor("#E8EEF1"))
+                setTextColor(Color.parseColor("#F1F5F9"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
             })
             root.addView(TextView(context).apply {
                 text = reasonLabel
-                setTextColor(Color.parseColor("#9BAAB3"))
+                setTextColor(Color.parseColor("#94A3B8"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 gravity = Gravity.CENTER
             })
 
-            root.addView(spacer(dp(22)))
+            root.addView(spacer(dp(20)))
 
-            root.addView(
-                infoCard(
-                    label = "NEXT STUDY REMINDER",
-                    labelColor = "#E8B86D",
-                    title = nextTaskTitle,
-                    body = ""
-                )
-            )
-            root.addView(spacer(dp(12)))
-            root.addView(
-                infoCard(
-                    label = "PINNED STUDY NOTE",
-                    labelColor = "#86C7A3",
-                    title = pinnedNoteTitle,
-                    body = pinnedNoteBody
-                )
-            )
+            root.addView(infoCard("NEXT STUDY REMINDER", "#FBBF24", nextTaskTitle, ""))
+            root.addView(spacer(dp(10)))
+            root.addView(infoCard("PINNED STUDY NOTE", "#34D399", pinnedNoteTitle, pinnedNoteBody))
 
-            root.addView(spacer(dp(22)))
+            root.addView(spacer(dp(20)))
 
             val breathLabel = TextView(context).apply {
                 text = if (allowSnooze) {
@@ -189,7 +196,7 @@ class OverlayManager(private val context: Context) {
                 } else {
                     "Zero-bypass lock active. Return to your study focus."
                 }
-                setTextColor(Color.parseColor("#7FB6C4"))
+                setTextColor(Color.parseColor("#38BDF8"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
@@ -200,10 +207,10 @@ class OverlayManager(private val context: Context) {
             val primaryBtn = Button(context).apply {
                 text = "Force Exit & Study"
                 isAllCaps = false
-                setTextColor(Color.parseColor("#0B291C"))
+                setTextColor(Color.parseColor("#042619"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = roundedBg(Color.parseColor("#86C7A3"), dp(16).toFloat())
+                background = roundedBg(Color.parseColor("#34D399"), dp(18).toFloat())
                 setPadding(dp(20), dp(14), dp(20), dp(14))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,

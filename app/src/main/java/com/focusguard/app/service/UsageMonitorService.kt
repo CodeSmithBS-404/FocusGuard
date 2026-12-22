@@ -139,6 +139,16 @@ class UsageMonitorService : LifecycleService() {
 
         container.headphoneMonitor.start()
 
+        // Hook opt-in FocusAccessibilityService for ~0.1s instant detection
+        LiveMonitorBridge.onInstantForegroundChanged = { pkg ->
+            if (pkg != currentForegroundPackage) {
+                lifecycleScope.launch(Dispatchers.IO) { flushBatchedLogs(System.currentTimeMillis()) }
+            }
+            currentForegroundPackage = pkg
+            strictBlockedLastPkg = null
+            lifecycleScope.launch(Dispatchers.IO) { evaluateForeground(deltaSeconds = 0L) }
+        }
+
         // Hook Task Due reminder overlay (plus Force-Exit option) when inside a distraction app
         TaskReminderReceiver.taskDueListener = { title, subject ->
             val activePkg = _activeDistractionApp.value
@@ -188,6 +198,7 @@ class UsageMonitorService : LifecycleService() {
                 detectionSource = "Stopped"
             )
         }
+        LiveMonitorBridge.onInstantForegroundChanged = null
         TaskReminderReceiver.taskDueListener = null
         screenLoopJob?.cancel()
         earLoopJob?.cancel()
@@ -211,7 +222,12 @@ class UsageMonitorService : LifecycleService() {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         screenLoopJob = lifecycleScope.launch(Dispatchers.IO) {
             while (isActive && isScreenInteractive && pm.isInteractive) {
-                val delaySeconds = if (_activeDistractionApp.value != null) 2L else 5L
+                val usingInstant = LiveMonitorBridge.accessibilityConnected.value
+                val delaySeconds = when {
+                    _activeDistractionApp.value != null -> 2L
+                    usingInstant -> 10L
+                    else -> 5L
+                }
                 delay(delaySeconds * 1000L)
                 if (!pm.isInteractive || !isScreenInteractive) break
                 evaluateForeground(deltaSeconds = delaySeconds)
@@ -322,7 +338,8 @@ class UsageMonitorService : LifecycleService() {
                 val minsLeft = TimeUnit.MILLISECONDS.toMinutes(
                     (settings.extremeModeEndsAtMillis - now).coerceAtLeast(0L)
                 ).coerceAtLeast(1L)
-                container.overlayManager.forceExitToFocusGuard("study")
+                val sentHome = FocusAccessibilityService.sendUserHome()
+                if (!sentHome) container.overlayManager.forceExitToFocusGuard("study")
                 container.overlayManager.showStrictStudyBlock(
                     appName = appLimit.appName,
                     reason = "Extreme Mode hard-lock is active. Emergency/Study apps remain unlocked.",

@@ -3,16 +3,28 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Minimalist geometric focus shield centered inside safe 66dp inner circle (x: 21..87, y: 21..87) -->
     <path
-        android:fillColor="#86C7A3"
-        android:pathData="M54,24 L76,34 L76,54 C76,68.2 66.6,79.9 54,84 C41.4,79.9 32,68.2 32,54 L32,34 Z" />
+        android:fillColor="#34D399"
+        android:pathData="M54,26 L75,35.2 L75,53.2 C75,66.2 66.2,76.8 54,81 C41.8,76.8 33,66.2 33,53.2 L33,35.2 Z" />
+    <!-- Inner obsidian cut -->
     <path
-        android:fillColor="#0F1417"
-        android:pathData="M54,32 L69,38.8 L69,53.5 C69,63.7 62.5,72.2 54,75.4 C45.5,72.2 39,63.7 39,53.5 L39,38.8 Z" />
+        android:fillColor="#0B0F14"
+        android:pathData="M54,32 L69.5,39 L69.5,52.8 C69.5,62.8 63,71 54,74.4 C45,71 38.5,62.8 38.5,52.8 L38.5,39 Z" />
+    <!-- Calm eye / focus contour -->
     <path
-        android:fillColor="#86C7A3"
-        android:pathData="M54,44 A9,9 0 1,0 54,62 A9,9 0 1,0 54,44 Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#34D399"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M43,53 C46.2,46.8 61.8,46.8 65,53 C61.8,59.2 46.2,59.2 43,53 Z" />
+    <!-- Center pulse iris -->
     <path
-        android:fillColor="#0F1417"
-        android:pathData="M54,49.5 A3.5,3.5 0 1,0 54,56.5 A3.5,3.5 0 1,0 54,49.5 Z" />
+        android:fillColor="#6EE7B7"
+        android:pathData="M54,49 A4,4 0 1,0 54,57 A4,4 0 1,0 54,49 Z" />
+    <!-- Tiny crisp sparkle dot above shield -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M54,38.5 A2,2 0 1,0 54,42.5 A2,2 0 1,0 54,38.5 Z" />
 </vector>

@@ -29,7 +29,6 @@
     <!-- Audio routing metadata & volume management (safe limiter / ear rest cutoff) -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
-    <!-- Package visibility declarations for launcher apps, browsers, and common social apps -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -82,13 +81,11 @@
             </intent-filter>
         </activity>
 
-        <!-- Internal alarm receiver (not exported) -->
         <receiver
             android:name=".domain.alarm.TaskReminderReceiver"
             android:enabled="true"
             android:exported="false" />
 
-        <!-- System boot / package update receiver -->
         <receiver
             android:name=".domain.alarm.BootCompletedReceiver"
             android:enabled="true"
@@ -99,7 +96,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- Battery-optimized foreground usage & headphone health monitor -->
         <service
             android:name=".service.UsageMonitorService"
             android:enabled="true"
@@ -110,11 +106,41 @@
                 android:value="User-enabled real-time screen health, anti-doomscroll detection, and headphone ear-safety monitoring." />
         </service>
 
+        <!-- Opt-in privacy-first AccessibilityService (window state changes only, canRetrieveWindowContent=false) -->
+        <service
+            android:name=".service.FocusAccessibilityService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- Opt-in Device Admin Receiver for Uninstall Lock strictly during active Extreme Mode -->
+        <receiver
+            android:name=".admin.FocusDeviceAdminReceiver"
+            android:description="@string/device_admin_description"
+            android:exported="true"
+            android:label="@string/device_admin_label"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin_receiver" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
         <!-- 1-tap Android Quick Settings Tile -->
         <service
             android:name=".tile.FocusGuardTileService"
             android:exported="true"
-            android:icon="@drawable/ic_stat_focusguard"
+            android:icon="@drawable/ic_notification_status"
             android:label="@string/qs_tile_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

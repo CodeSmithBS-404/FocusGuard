@@ -37,20 +37,24 @@ class MainActivity : ComponentActivity() {
         NotificationHelper.ensureChannels(this)
         handleIntent(intent)
 
-        val darkBar = Color(0xFF0F1417).toArgb()
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(darkBar),
-            navigationBarStyle = SystemBarStyle.dark(darkBar)
-        )
-
         val container = (application as FocusGuardApplication).container
 
         setContent {
-            FocusGuardTheme(darkTheme = true) {
-                val settings by container.preferencesRepository.settings
-                    .collectAsStateWithLifecycle(initialValue = null)
+            val settings by container.preferencesRepository.settings
+                .collectAsStateWithLifecycle(initialValue = null)
 
-                val loadedSettings = settings
+            val loadedSettings = settings
+            val darkTheme = loadedSettings?.darkThemeEnabled ?: true
+
+            LaunchedEffect(darkTheme) {
+                val bar = (if (darkTheme) Color(0xFF0B0F14) else Color(0xFFF4F7F6)).toArgb()
+                enableEdgeToEdge(
+                    statusBarStyle = if (darkTheme) SystemBarStyle.dark(bar) else SystemBarStyle.light(bar, bar),
+                    navigationBarStyle = if (darkTheme) SystemBarStyle.dark(bar) else SystemBarStyle.light(bar, bar)
+                )
+            }
+
+            FocusGuardTheme(darkTheme = darkTheme) {
                 if (loadedSettings == null) {
                     Box(
                         modifier = Modifier

@@ -111,8 +111,8 @@ class OverlayManager(private val context: Context) {
             val frame = FrameLayout(context).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(Color.parseColor(OverlayThemeTokens.SOFT_RED_TINT_FILL_HEX))
-                    setStroke(dp(8), Color.parseColor(OverlayThemeTokens.SOFT_RED_TINT_BORDER_HEX))
+                    setColor(Color.parseColor(OverlayThemeTokens.SOFT_PRE_WARN_FILL_HEX))
+                    setStroke(dp(8), Color.parseColor(OverlayThemeTokens.SOFT_PRE_WARN_BORDER_HEX))
                 }
             }
             val params = WindowManager.LayoutParams(
@@ -223,7 +223,7 @@ class OverlayManager(private val context: Context) {
         nextTaskTitle: String,
         pinnedNoteTitle: String,
         pinnedNoteBody: String,
-        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.RED_STOP_WASH,
+        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.FROSTED_PINE,
         allowSnooze: Boolean = true,
         isDistractionScoped: Boolean = true,
         onSnooze: () -> Unit = {},
@@ -333,7 +333,7 @@ class OverlayManager(private val context: Context) {
     fun showEyeRestShield(
         appName: String,
         pinnedNoteTitle: String,
-        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.RED_STOP_WASH,
+        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.FROSTED_PINE,
         countdownSeconds: Int = 20,
         onDismissed: () -> Unit = {}
     ) {
@@ -422,7 +422,7 @@ class OverlayManager(private val context: Context) {
         reasonLabel: String,
         nextTaskTitle: String,
         pinnedNoteTitle: String,
-        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.RED_STOP_WASH,
+        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.FROSTED_PINE,
         countdownSeconds: Int = 5,
         onDismissed: () -> Unit = {}
     ) {
@@ -555,7 +555,7 @@ class OverlayManager(private val context: Context) {
     fun showStrictStudyBlock(
         appName: String,
         reason: String,
-        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.RED_STOP_WASH,
+        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.FROSTED_PINE,
         allowSnooze: Boolean = false,
         isExtreme: Boolean = false,
         remainingLabel: String? = null,
@@ -686,7 +686,7 @@ class OverlayManager(private val context: Context) {
      */
     fun showIntentionalLaunchPrompt(
         appName: String,
-        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.RED_STOP_WASH,
+        backdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.FROSTED_PINE,
         onDurationPicked: (Int) -> Unit
     ) {
         if (!canDraw()) return

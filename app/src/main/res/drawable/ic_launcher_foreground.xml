@@ -3,28 +3,46 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimalist geometric focus shield centered inside safe 66dp inner circle (x: 21..87, y: 21..87) -->
-    <path
-        android:fillColor="#FF4554"
-        android:pathData="M54,26 L75,35.2 L75,53.2 C75,66.2 66.2,76.8 54,81 C41.8,76.8 33,66.2 33,53.2 L33,35.2 Z" />
-    <!-- Inner obsidian cut -->
-    <path
-        android:fillColor="#0D090A"
-        android:pathData="M54,32 L69.5,39 L69.5,52.8 C69.5,62.8 63,71 54,74.4 C45,71 38.5,62.8 38.5,52.8 L38.5,39 Z" />
-    <!-- Calm eye / focus contour -->
+    <!-- Minimal concentric focus-lens & botanical horizon emblem strictly inside 66dp safe circle (21..87) -->
+
+    <!-- Outer balanced lens ring -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FF4554"
-        android:strokeWidth="3.2"
+        android:strokeColor="#ECEFE9"
+        android:strokeWidth="3.6"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M43,53 C46.2,46.8 61.8,46.8 65,53 C61.8,59.2 46.2,59.2 43,53 Z" />
-    <!-- Center pulse iris -->
+        android:pathData="M54,28 A26,26 0 1,1 32.5,68.6" />
+
+    <!-- Complementary soft sage arc closing the bottom-left -->
     <path
-        android:fillColor="#FF7A85"
-        android:pathData="M54,49 A4,4 0 1,0 54,57 A4,4 0 1,0 54,49 Z" />
-    <!-- Tiny crisp sparkle dot above shield -->
+        android:fillColor="#00000000"
+        android:strokeColor="#74BC96"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:pathData="M29.4,62.8 A26,26 0 0,1 46.8,29.1" />
+
+    <!-- Soft botanical horizon wave inside lens -->
     <path
-        android:fillColor="#FFB347"
-        android:pathData="M54,38.5 A2,2 0 1,0 54,42.5 A2,2 0 1,0 54,38.5 Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#74BC96"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M34.5,60 C41.5,55.5 47.5,63 54,59.5 C60.5,56 66.5,54.5 73.5,58" />
+
+    <!-- Inner calm ring -->
+    <path
+        android:fillColor="#2674BC96"
+        android:strokeColor="#D6C6B2"
+        android:strokeWidth="1.8"
+        android:pathData="M54,40 A14,14 0 1,0 54,68 A14,14 0 1,0 54,40 Z" />
+
+    <!-- Centered focus dot -->
+    <path
+        android:fillColor="#ECEFE9"
+        android:pathData="M54,48.5 A5.5,5.5 0 1,0 54,59.5 A5.5,5.5 0 1,0 54,48.5 Z" />
+
+    <!-- Organic leaf-spark resting on upper-right rim -->
+    <path
+        android:fillColor="#74BC96"
+        android:pathData="M69,29 C75.5,27 79.5,31 78.5,37.5 C72,38.5 67.5,35.5 69,29 Z" />
 </vector>

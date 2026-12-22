@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -166,12 +167,21 @@ fun StudyScreen(container: AppContainer) {
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     if (selectedTab == 0) {
-                        IconButton(onClick = { showManualPicker = true }) {
-                            Icon(
-                                Icons.Rounded.Tune,
-                                contentDescription = "Manual Pomodoro setup",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                        Row {
+                            IconButton(onClick = { com.focusguard.app.FocusClockActivity.launch(context) }) {
+                                Icon(
+                                    Icons.Rounded.Fullscreen,
+                                    contentDescription = "Full-Screen Desk Clock",
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                            IconButton(onClick = { showManualPicker = true }) {
+                                Icon(
+                                    Icons.Rounded.Tune,
+                                    contentDescription = "Manual Pomodoro setup",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }
@@ -228,11 +238,21 @@ fun StudyScreen(container: AppContainer) {
                         onSoundscapeChange = viewModel::setSoundscape,
                         studyToUnlockEnabled = guardSettings.studyToUnlockEnabled,
                         earnRatioLabel = "${guardSettings.studyEarnFocusMinutes}m → ${guardSettings.studyEarnBreakMinutes}m",
+                        deskAutoEnter = guardSettings.pomodoroDeskAutoEnter,
+                        deskAutoDim = guardSettings.pomodoroDeskAutoDim,
+                        onToggleDeskAutoEnter = viewModel::setDeskAutoEnter,
+                        onToggleDeskAutoDim = viewModel::setDeskAutoDim,
+                        onOpenDeskClock = { com.focusguard.app.FocusClockActivity.launch(context) },
                         onSelectPreset = viewModel::applyPreset,
                         onDeletePreset = viewModel::deletePreset,
                         onCustomClick = { showManualPicker = true },
                         onLinkTask = viewModel::linkTask,
-                        onStartOrResume = viewModel::startOrResumeTimer,
+                        onStartOrResume = {
+                            viewModel.startOrResumeTimer()
+                            if (guardSettings.pomodoroDeskAutoEnter) {
+                                com.focusguard.app.FocusClockActivity.launch(context)
+                            }
+                        },
                         onPause = viewModel::pauseTimer,
                         onReset = viewModel::resetTimer,
                         onSkip = viewModel::skipPhase,
@@ -302,6 +322,11 @@ private fun PomodoroTabContent(
     onSoundscapeChange: (SoundscapeMode) -> Unit,
     studyToUnlockEnabled: Boolean,
     earnRatioLabel: String,
+    deskAutoEnter: Boolean,
+    deskAutoDim: Boolean,
+    onToggleDeskAutoEnter: (Boolean) -> Unit,
+    onToggleDeskAutoDim: (Boolean) -> Unit,
+    onOpenDeskClock: () -> Unit,
     onSelectPreset: (PomodoroPresetEntity) -> Unit,
     onDeletePreset: (PomodoroPresetEntity) -> Unit,
     onCustomClick: () -> Unit,
@@ -612,20 +637,45 @@ private fun PomodoroTabContent(
             }
         }
 
-        // +5 Min Flow Extension
-        OutlinedButton(
-            onClick = onExtend5m,
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("+5 min Flow Extension", maxLines = 1)
+        // Active Break Recharge Prompts (shown during Short/Long Break phases)
+        if (state.isBreakPhase) {
+            var waterChecked by remember(state.phase, state.currentRound) { mutableStateOf(false) }
+            var postureChecked by remember(state.phase, state.currentRound) { mutableStateOf(false) }
+            var eyeChecked by remember(state.phase, state.currentRound) { mutableStateOf(false) }
+            TonalCard(
+                cornerRadius = 20.dp,
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                contentPadding = 14.dp
+            ) {
+                Text("Active Break Recharge", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(6.dp))
+                RechargeCheckRow("Sip a glass of water", waterChecked) { waterChecked = it }
+                RechargeCheckRow("Relax jaw & drop your shoulders", postureChecked) { postureChecked = it }
+                RechargeCheckRow("Look 20 ft away for 20 seconds", eyeChecked) { eyeChecked = it }
+            }
         }
 
-        // Automation & Focus DND controls
+        // +5 Min Flow Extension & Full-Screen Desk Clock
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onExtend5m, shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("+5 min", maxLines = 1)
+            }
+            OutlinedButton(onClick = onOpenDeskClock, shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Desk Clock", maxLines = 1)
+            }
+        }
+
+        // Automation, Desk Clock & Focus DND controls
         TonalCard(contentPadding = 14.dp) {
-            Text("Cycle Automation & Focus Sync", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text("Cycle Automation & Desk Mode", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(6.dp))
+            MiniSwitchRow("Auto-enter Full-Screen on Start", deskAutoEnter, onToggleDeskAutoEnter)
+            MiniSwitchRow("Desk Clock Auto-Dim (OLED, 30s)", deskAutoDim, onToggleDeskAutoDim)
             MiniSwitchRow("Auto-start Breaks", state.autoStartBreaks, onToggleAutoBreaks)
             MiniSwitchRow("Auto-start Next Focus", state.autoStartNextFocus, onToggleAutoNextFocus)
             MiniSwitchRow("Keep Breaks Strictly Locked", state.keepBreaksLocked, onToggleKeepBreaksLocked)
@@ -690,6 +740,29 @@ private fun PomodoroTabContent(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RechargeCheckRow(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onToggle(!checked) }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onToggle,
+            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            textDecoration = if (checked) TextDecoration.LineThrough else null,
+            color = if (checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 

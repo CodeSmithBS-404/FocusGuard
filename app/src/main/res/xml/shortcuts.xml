@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="start_focus_25"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_focus_short"
+        android:shortcutLongLabel="@string/shortcut_focus_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.focusguard.app"
+            android:targetClass="com.focusguard.app.MainActivity">
+            <extra android:name="extra_nav_destination" android:value="study_start" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="todays_activity"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_activity_short"
+        android:shortcutLongLabel="@string/shortcut_activity_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.focusguard.app"
+            android:targetClass="com.focusguard.app.MainActivity">
+            <extra android:name="extra_nav_destination" android:value="insights_today" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="quick_note"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_note_short"
+        android:shortcutLongLabel="@string/shortcut_note_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.focusguard.app"
+            android:targetClass="com.focusguard.app.MainActivity">
+            <extra android:name="extra_nav_destination" android:value="notes" />
+        </intent>
+    </shortcut>
+</shortcuts>

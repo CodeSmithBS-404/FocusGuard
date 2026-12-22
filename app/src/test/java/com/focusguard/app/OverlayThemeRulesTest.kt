@@ -1,9 +1,10 @@
 package com.focusguard.app
 
 import com.focusguard.app.core.prefs.OverlayBackdropStyle
+import com.focusguard.app.core.prefs.ThemeAccent
 import com.focusguard.app.overlay.OverlayThemeTokens
+import com.focusguard.app.ui.theme.previewSwatchColor
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,12 +21,22 @@ class OverlayThemeRulesTest {
     }
 
     @Test
-    fun backdropDefaultsToRedStopWashAndSupportsAllModes() {
-        assertFalse(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.backdropColorHexFor(OverlayBackdropStyle.RED_STOP_WASH)))
-        assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.backdropColorHexFor(OverlayBackdropStyle.CALMING_GREEN_WASH)))
+    fun backdropDefaultsToFrostedPineAndSupportsAllNaturalModes() {
+        assertTrue(OverlayThemeTokens.isGreenDominant(OverlayThemeTokens.backdropColorHexFor(OverlayBackdropStyle.FROSTED_PINE)))
         assertEquals(
-            OverlayThemeTokens.BACKDROP_DARK_BLUR_HEX,
-            OverlayThemeTokens.backdropColorHexFor(OverlayBackdropStyle.DARK_BLUR)
+            OverlayThemeTokens.BACKDROP_SOFT_DARK_DIM_HEX,
+            OverlayThemeTokens.backdropColorHexFor(OverlayBackdropStyle.SOFT_DARK_DIM)
         )
+        assertEquals(
+            OverlayThemeTokens.BACKDROP_WARM_AMBER_HEX,
+            OverlayThemeTokens.backdropColorHexFor(OverlayBackdropStyle.WARM_AMBER)
+        )
+    }
+
+    @Test
+    fun botanicalSageIsDefaultThemeWithSixVariations() {
+        assertEquals(6, ThemeAccent.entries.size)
+        val sage = previewSwatchColor(ThemeAccent.BOTANICAL_SAGE)
+        assertTrue("Expected Botanical Sage primary to be green-dominant", sage.green > sage.red && sage.green > sage.blue)
     }
 }

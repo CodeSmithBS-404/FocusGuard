@@ -56,7 +56,7 @@ fun SystemDiagnosticsCard(
     syncedEventCount: Int,
     extremeModeActive: Boolean,
     normalAutoForceExit: Boolean,
-    overlayBackdropStyle: com.focusguard.app.core.prefs.OverlayBackdropStyle = com.focusguard.app.core.prefs.OverlayBackdropStyle.RED_STOP_WASH,
+    overlayBackdropStyle: com.focusguard.app.core.prefs.OverlayBackdropStyle = com.focusguard.app.core.prefs.OverlayBackdropStyle.FROSTED_PINE,
     onRestartService: () -> Unit,
     onOpenPermissions: () -> Unit,
     onPermissionsChanged: () -> Unit
@@ -270,7 +270,7 @@ fun SystemDiagnosticsCard(
                         PermissionHelper.launchSafely(context, PermissionHelper.overlayPermissionIntent(context))
                         return@OutlinedButton
                     }
-                    Toast.makeText(context, "Start music & open Instagram — Red Shield + Media Pause in 5s!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Start music & open Instagram — Green Shield + Media Pause in 5s!", Toast.LENGTH_LONG).show()
                     Handler(Looper.getMainLooper()).postDelayed({
                         val paused = container.headphoneMonitor.pauseMediaSafely()
                         scope.launch {
@@ -278,7 +278,7 @@ fun SystemDiagnosticsCard(
                             container.overlayManager.showEyeRestShield(
                                 appName = "Instagram",
                                 pinnedNoteTitle = pinnedNote?.title ?: "Today's Study Focus",
-                                backdropStyle = com.focusguard.app.core.prefs.OverlayBackdropStyle.RED_STOP_WASH,
+                                backdropStyle = overlayBackdropStyle,
                                 countdownSeconds = 20,
                                 onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                             )
@@ -291,7 +291,7 @@ fun SystemDiagnosticsCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Test Red Screen + Media Pause (5s delay)")
+                Text("Test Shield + Media Pause (5s delay)")
             }
 
             OutlinedButton(

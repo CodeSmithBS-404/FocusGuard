@@ -110,6 +110,12 @@ class StudyViewModel(
     fun setAutoStartNextFocus(enabled: Boolean) = timerManager.setAutoStartNextFocus(enabled)
     fun setKeepBreaksLocked(enabled: Boolean) = timerManager.setKeepBreaksLocked(enabled)
     fun setAutoDndEnabled(enabled: Boolean) = timerManager.setAutoDndEnabled(enabled)
+    fun setDeskAutoEnter(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setPomodoroDeskAutoEnter(enabled) }
+    }
+    fun setDeskAutoDim(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setPomodoroDeskAutoDim(enabled) }
+    }
 
     fun submitReflection(rating: String) = timerManager.submitReflection(rating)
     fun dismissReflection() = timerManager.dismissReflection()

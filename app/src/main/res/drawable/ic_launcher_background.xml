@@ -9,18 +9,18 @@
             <gradient
                 android:type="radial"
                 android:centerX="54"
-                android:centerY="46"
-                android:gradientRadius="72">
-                <item android:offset="0" android:color="#FF5B121B" />
-                <item android:offset="0.58" android:color="#FF290B10" />
-                <item android:offset="1" android:color="#FF0D090A" />
+                android:centerY="42"
+                android:gradientRadius="78">
+                <item android:offset="0" android:color="#FF1E4035" />
+                <item android:offset="0.56" android:color="#FF132422" />
+                <item android:offset="1" android:color="#FF0E1414" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- Subtle geometric orbital arc -->
+    <!-- Soft outer atmospheric halo -->
     <path
-        android:pathData="M54,14 A40,40 0 1,0 54,94 A40,40 0 1,0 54,14 Z"
+        android:pathData="M54,10 A44,44 0 1,0 54,98 A44,44 0 1,0 54,10 Z"
         android:fillColor="#00000000"
-        android:strokeColor="#30FF4554"
+        android:strokeColor="#1F74BC96"
         android:strokeWidth="1.2" />
 </vector>

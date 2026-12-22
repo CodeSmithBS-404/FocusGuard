@@ -52,11 +52,16 @@ fun FocusGuardNavHost(
 
     LaunchedEffect(pendingDestination, onboardingCompleted) {
         if (!pendingDestination.isNullOrBlank() && onboardingCompleted) {
-            val target = when (pendingDestination.lowercase()) {
-                "study" -> NavRoute.Study.route
+            val dest = pendingDestination.lowercase()
+            if (dest == "study_start") {
+                container.pomodoroTimerManager.selectPreset(25, 5)
+                container.pomodoroTimerManager.startOrResume()
+            }
+            val target = when (dest) {
+                "study", "study_start" -> NavRoute.Study.route
                 "notes" -> NavRoute.Notes.route
                 "guard" -> NavRoute.Guard.route
-                "insights" -> NavRoute.Insights.route
+                "insights", "insights_today" -> NavRoute.Insights.route
                 "settings" -> NavRoute.Settings.route
                 else -> NavRoute.Home.route
             }
@@ -142,6 +147,13 @@ fun FocusGuardNavHost(
                     },
                     onNavigateToNotes = {
                         navController.navigate(NavRoute.Notes.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onNavigateToInsights = {
+                        navController.navigate(NavRoute.Insights.route) {
                             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                             launchSingleTop = true
                             restoreState = true

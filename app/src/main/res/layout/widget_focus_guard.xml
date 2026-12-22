@@ -20,7 +20,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="FocusGuard"
-            android:textColor="#F9F1F2"
+            android:textColor="#ECEFE9"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -34,7 +34,7 @@
             android:paddingRight="10dp"
             android:paddingBottom="3dp"
             android:text="90/100"
-            android:textColor="#FF4554"
+            android:textColor="#74BC96"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -55,7 +55,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="EAR HEALTH"
-                android:textColor="#C4A7AC"
+                android:textColor="#A8B3AB"
                 android:textSize="10sp"
                 android:textStyle="bold" />
 
@@ -64,7 +64,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="0m · Safe"
-                android:textColor="#FF7A85"
+                android:textColor="#6CA6B0"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -79,7 +79,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="STUDY STREAK"
-                android:textColor="#C4A7AC"
+                android:textColor="#A8B3AB"
                 android:textSize="10sp"
                 android:textStyle="bold" />
 
@@ -88,7 +88,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="0 days"
-                android:textColor="#FFB347"
+                android:textColor="#D6C6B2"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -104,7 +104,7 @@
         android:paddingTop="8dp"
         android:paddingBottom="8dp"
         android:text="Start Pomodoro Focus"
-        android:textColor="#FFFFFF"
+        android:textColor="#0A2417"
         android:textSize="12sp"
         android:textStyle="bold" />
 

@@ -44,15 +44,25 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = null)
 
             val loadedSettings = settings
-            val darkTheme = loadedSettings?.darkThemeEnabled ?: true
-            val accent = loadedSettings?.themeAccent ?: com.focusguard.app.core.prefs.ThemeAccent.CRIMSON_RED
+            val surfaceMode = loadedSettings?.surfaceMode ?: com.focusguard.app.core.prefs.SurfaceMode.DARK
+            val accent = loadedSettings?.themeAccent ?: com.focusguard.app.core.prefs.ThemeAccent.BOTANICAL_SAGE
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val darkTheme = when (surfaceMode) {
+                com.focusguard.app.core.prefs.SurfaceMode.FOLLOW_SYSTEM -> systemDark
+                com.focusguard.app.core.prefs.SurfaceMode.LIGHT -> false
+                com.focusguard.app.core.prefs.SurfaceMode.DARK,
+                com.focusguard.app.core.prefs.SurfaceMode.AMOLED_BLACK -> true
+            }
 
-            LaunchedEffect(darkTheme, accent) {
+            LaunchedEffect(surfaceMode, accent, systemDark) {
                 val bar = when {
-                    !darkTheme -> Color(0xFFFBF7F7)
-                    accent == com.focusguard.app.core.prefs.ThemeAccent.EMERALD_MINT -> Color(0xFF0B0F14)
-                    accent == com.focusguard.app.core.prefs.ThemeAccent.SAPPHIRE_BLUE -> Color(0xFF0A0D12)
-                    else -> Color(0xFF0D090A)
+                    !darkTheme -> Color(0xFFF6F7F4)
+                    surfaceMode == com.focusguard.app.core.prefs.SurfaceMode.AMOLED_BLACK -> Color(0xFF000000)
+                    accent == com.focusguard.app.core.prefs.ThemeAccent.NORDIC_SLATE -> Color(0xFF0F1317)
+                    accent == com.focusguard.app.core.prefs.ThemeAccent.WARM_CLAY_SAND -> Color(0xFF15110F)
+                    accent == com.focusguard.app.core.prefs.ThemeAccent.FOREST_MOSS -> Color(0xFF0E130F)
+                    accent == com.focusguard.app.core.prefs.ThemeAccent.TWILIGHT_LAVENDER -> Color(0xFF111116)
+                    else -> Color(0xFF101412)
                 }.toArgb()
                 enableEdgeToEdge(
                     statusBarStyle = if (darkTheme) SystemBarStyle.dark(bar) else SystemBarStyle.light(bar, bar),
@@ -60,7 +70,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            FocusGuardTheme(darkTheme = darkTheme, accent = accent) {
+            FocusGuardTheme(surfaceMode = surfaceMode, accent = accent) {
                 if (loadedSettings == null) {
                     Box(
                         modifier = Modifier

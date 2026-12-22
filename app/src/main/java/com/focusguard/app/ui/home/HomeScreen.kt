@@ -83,7 +83,8 @@ fun HomeScreen(
     onOpenPermissions: () -> Unit,
     onOpenSettings: () -> Unit,
     onNavigateToStudy: () -> Unit,
-    onNavigateToNotes: () -> Unit
+    onNavigateToNotes: () -> Unit,
+    onNavigateToInsights: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -228,6 +229,93 @@ fun HomeScreen(
                         SplitMetric("Study Today", "${state.studyMinutesToday}m", MaterialTheme.colorScheme.primary)
                     }
                 }
+            }
+
+            // Prominent Today's Activity (Digital Wellbeing) Card
+            TonalCard(cornerRadius = 22.dp, contentPadding = 16.dp, onClick = onNavigateToInsights) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Today's Activity",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            com.focusguard.app.domain.history.TodayActivityAggregator.formatDurationCompact(state.todayTotalScreenSeconds),
+                            style = MaterialTheme.typography.headlineMedium.merge(TabularNumeralStyle),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                "${state.todayUnlockCount}",
+                                style = MaterialTheme.typography.titleMedium.merge(TabularNumeralStyle),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Text("Unlocks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                "${state.todayAppOpens}",
+                                style = MaterialTheme.typography.titleMedium.merge(TabularNumeralStyle),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Text("Opens", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                val deltaMin = (state.todayDeltaVsYesterdaySeconds / 60L).toInt()
+                if (state.todayTotalScreenSeconds > 0L) {
+                    Spacer(Modifier.height(6.dp))
+                    val arrow = if (deltaMin <= 0) "↓ ${kotlin.math.abs(deltaMin)}m vs yesterday" else "↑ ${deltaMin}m vs yesterday"
+                    Text(
+                        text = "$arrow · Tap for apps & timeline",
+                        style = MaterialTheme.typography.labelSmall.merge(TabularNumeralStyle),
+                        color = if (deltaMin <= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
+                    )
+                }
+            }
+
+            // Daily Study Goal & Weekly Streak Freeze Bar
+            TonalCard(cornerRadius = 20.dp, contentPadding = 14.dp) {
+                val goal = state.dailyStudyGoalMinutes.coerceAtLeast(15)
+                val frac = (state.studyMinutesToday.toFloat() / goal.toFloat()).coerceIn(0f, 1f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Daily Study Goal · ${state.studyMinutesToday}/${goal}m",
+                        style = MaterialTheme.typography.labelLarge.merge(TabularNumeralStyle),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        if (state.streakFreezeAvailable) "1 Freeze Ready" else "Freeze Used",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (state.streakFreezeAvailable) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { frac },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                )
             }
 
             // Earned Break Balance pill (Study-to-Unlock)

@@ -396,7 +396,6 @@ class PomodoroTimerManager(
                 elapsedFocusSeconds += delta
             }
             _state.update { it.copy(remainingSeconds = rem) }
-            postOngoingNotification()
         }
     }
 
@@ -419,7 +418,6 @@ class PomodoroTimerManager(
                     break
                 } else {
                     _state.update { it.copy(remainingSeconds = rem) }
-                    postOngoingNotification()
                 }
             }
         }
@@ -571,13 +569,17 @@ class PomodoroTimerManager(
             return
         }
         val subtitle = current.linkedTaskTitle?.takeIf { it.isNotBlank() }?.let { "Focusing on: $it" }
-            ?: if (current.isStrictLockActive) "Strict Study Lock active" else "Tap to return to Study Hub"
+            ?: if (current.isStrictLockActive) "Strict Study Lock active" else "Tap to open full-screen clock"
+        val endEpochMillis = if (current.isRunning) {
+            System.currentTimeMillis() + current.remainingSeconds.coerceAtLeast(0) * 1000L
+        } else 0L
         NotificationHelper.updatePomodoroOngoingNotification(
             context = context,
             phaseTitle = current.phaseLabel,
             timeFormatted = current.formattedTime,
             subtitle = subtitle,
-            isRunning = current.isRunning
+            isRunning = current.isRunning,
+            endEpochMillis = endEpochMillis
         )
     }
 
@@ -622,9 +624,13 @@ class PomodoroTimerManager(
                 }
                 if (completedSession || safeDuration >= 300L) {
                     val fmt = DateTimeFormatter.ISO_LOCAL_DATE
-                    val today = LocalDate.now().format(fmt)
-                    val yesterday = LocalDate.now().minusDays(1).format(fmt)
-                    preferencesRepository.recordStudyStreak(today, yesterday)
+                    val nowDate = LocalDate.now()
+                    val today = nowDate.format(fmt)
+                    val yesterday = nowDate.minusDays(1).format(fmt)
+                    val twoDaysAgo = nowDate.minusDays(2).format(fmt)
+                    val weekFields = java.time.temporal.WeekFields.ISO
+                    val weekKey = "${nowDate.get(weekFields.weekBasedYear())}-W${nowDate.get(weekFields.weekOfWeekBasedYear())}"
+                    preferencesRepository.recordStudyStreak(today, yesterday, twoDaysAgo, weekKey)
                 }
                 FocusGuardWidgetProvider.refreshAll(context)
             }

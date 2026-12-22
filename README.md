@@ -2,7 +2,7 @@
 
 > A calm, 100% offline Android anti-doomscrolling, doctor-backed screen & ear health, and study companion app.
 
-![Version](https://img.shields.io/badge/version-3.1.0-FF4554?style=flat-square)
+![Version](https://img.shields.io/badge/version-3.2.0-74BC96?style=flat-square)
 ![Platform](https://img.shields.io/badge/Android-API%2026--35-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.20-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square)
@@ -42,16 +42,17 @@ FocusGuard protects you from mindless scrolling on social apps (Instagram, YouTu
 - **Study Hub:** Animated **Pomodoro Timer** (`25/5`, `50/10`, custom), offline synthesized **Study Soundscape** (*Soft Brown Noise* & *Gentle Rain*, ≤50% safe gain), and **Reminders** with swipe-to-complete and `AlarmManager` scheduling.
 - **Notes:** CRUD, search, tag filters, inline checklists, custom empty-state art, and glowing **PINNED TO POP-UP** focus indicator.
 - **Guard:** Real `PackageManager` app icons, live **Headphone 60/60 Meter**, Normal Mode Force-Exit, and **Extreme Mode Control Deck**.
-- **Insights:** Interactive 7-day Doomscroll vs. Focus chart, Reclaimed Time hero card, Peak Distraction Hour, WHO Volume Risk bars, and Top Distraction Apps.
-- **Settings & Live Diagnostics:** **Crimson Red** (default) / optional Accent selector & Light Mode toggle, live permission status pills, detected app & Call-Safe audio guard readout, Restricted Settings 3-step guide, **"Test Red Screen + Media Pause (5s delay)"**, and `FocusGuard v3.1.0 (Build 5)`.
-- **Quick Settings Tile & Home Screen Widget:** Toggle Deep Study from the shade or track Screen/Ear scores and Streak from your home screen.
+- **Insights & Today's Activity:** Digital Wellbeing-style **Today's Activity** (vs. yesterday delta, unlocks, opens, hourly bar chart, used apps w/ 1-tap quick daily timer, and merged timeline) + 7-day Scroll vs. Focus chart, 30-day Study Heatmap, Reclaimed Time, Peak Hour, and WHO Volume Risk bars.
+- **Lock-Screen Desk Clock (`FocusClockActivity`):** Full-screen zen Pomodoro clock over the lock screen (`setShowWhenLocked` / `setTurnScreenOn`) with OLED auto-dim + 3dp pixel shift, lock-screen chronometer countdown notification (with API 36+ Live Updates guard), and strict `FLAG_KEEP_SCREEN_ON` cleanup.
+- **Settings & Live Diagnostics:** **Botanical Sage** default + **6 Color Theme Variations** (including Material You Dynamic Color on Android 12+), **Surface Mode** (*System / Light / Dark / AMOLED Black*), **Offline JSON Backup & Restore**, **Daily Study Goal & Weekly Streak Freeze**, live permission status pills, Call-Safe audio readout, and `FocusGuard v3.2.0 (Build 6)`.
+- **Quick Settings Tile, Home Widget & App Shortcuts:** Long-press the botanical focus-lens icon for *Start 25m Focus*, *Today's Activity*, and *Quick Note*.
 
 ---
 
 ## Privacy & Security
 
-- **Zero `INTERNET` Permission** — Notes, tasks, and usage history never leave your phone.
-- **No Backups:** `android:allowBackup="false"` with explicit `data_extraction_rules.xml` & `backup_rules.xml`.
+- **Zero `INTERNET` Permission** — Notes, tasks, routines, and usage history never leave your phone.
+- **No Cloud Backups:** `android:allowBackup="false"` with explicit `data_extraction_rules.xml` & `backup_rules.xml`. Use local `.json` Export/Import anytime via Android SAF.
 - **Call-Safe Audio Guard:** Strictly checks `audioManager.mode` and `activePlaybackConfigurations` before pausing media so phone/VoIP calls and ringtones are never touched.
 - **Android 13+ Restricted Settings Tip:** Because sideloaded APKs restrict Accessibility / Device Admin switches by default, open **App Info → three dots (⋮) → Allow restricted settings** (also shown inline inside FocusGuard!).
 - **Permanent Signing Keystore:** `app/signing/focusguard-dev.jks` guarantees the exact same SHA-256 certificate (`30:16:79:C0:...2E`) across builds for seamless **in-place updates with zero uninstalls**. Supports automatic GitHub Secrets override (`ANDROID_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`).
@@ -60,6 +61,6 @@ FocusGuard protects you from mindless scrolling on social apps (Instagram, YouTu
 
 ## Download, Install & Releases
 
-- **Latest Release:** [GitHub Releases](https://github.com/CodeSmithBS-404/FocusGuard/releases) → download `FocusGuard-v3.1.0-b5.apk`
+- **Latest Release:** [GitHub Releases](https://github.com/CodeSmithBS-404/FocusGuard/releases) → download `FocusGuard-v3.2.0-b6.apk`
 - **CI Builds (7-day artifacts):** [GitHub Actions](https://github.com/CodeSmithBS-404/FocusGuard/actions) — runs unit tests + Android Lint + APK build and prints the SHA-256 signing fingerprint on every build.
 - **Versioning:** Centralized in [`version.properties`](version.properties) (`MAJOR.MINOR.PATCH` + strictly increasing `VERSION_CODE`). Pushing a `v*` tag auto-publishes a GitHub Release with notes from [`CHANGELOG.md`](CHANGELOG.md).

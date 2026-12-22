@@ -142,6 +142,16 @@ fun GuardScreen(
             )
         }
 
+        // Scheduled Focus Routines (Auto-Pilot)
+        item {
+            ScheduledRoutinesCard(
+                routines = uiState.routines,
+                onAddRoutine = viewModel::saveRoutine,
+                onToggleRoutine = viewModel::toggleRoutine,
+                onDeleteRoutine = viewModel::deleteRoutine
+            )
+        }
+
         // Headphone 60/60 Live Meter Card
         item {
             TonalCard {
@@ -226,9 +236,9 @@ fun GuardScreen(
                             label = {
                                 Text(
                                     text = when (style) {
-                                        com.focusguard.app.core.prefs.OverlayBackdropStyle.RED_STOP_WASH -> "Red Wash"
-                                        com.focusguard.app.core.prefs.OverlayBackdropStyle.CALMING_GREEN_WASH -> "Green Wash"
-                                        com.focusguard.app.core.prefs.OverlayBackdropStyle.DARK_BLUR -> "Dark Blur"
+                                        com.focusguard.app.core.prefs.OverlayBackdropStyle.FROSTED_PINE -> "Frosted Pine"
+                                        com.focusguard.app.core.prefs.OverlayBackdropStyle.SOFT_DARK_DIM -> "Soft Dim"
+                                        com.focusguard.app.core.prefs.OverlayBackdropStyle.WARM_AMBER -> "Warm Amber"
                                     },
                                     maxLines = 1,
                                     softWrap = false,
@@ -254,8 +264,8 @@ fun GuardScreen(
                 Spacer(Modifier.height(6.dp))
                 HealthToggleRow(
                     icon = Icons.Rounded.RemoveRedEye,
-                    title = "10s Red Warning Tint",
-                    subtitle = "Non-blocking border glow before shield drops",
+                    title = "10s Pre-Shield Border Glow",
+                    subtitle = "Subtle non-blocking cue before shield drops",
                     checked = settings.softRedTintWarningEnabled,
                     onCheckedChange = viewModel::setSoftRedTintWarningEnabled
                 )

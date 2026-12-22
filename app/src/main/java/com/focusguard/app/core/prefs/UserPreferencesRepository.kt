@@ -38,16 +38,25 @@ enum class SoundscapeMode {
 }
 
 enum class OverlayBackdropStyle(val label: String) {
-    RED_STOP_WASH("Red Stop Wash"),
-    CALMING_GREEN_WASH("Calming Green"),
-    DARK_BLUR("Dark Blur")
+    FROSTED_PINE("Frosted Pine"),
+    SOFT_DARK_DIM("Soft Dark Dim"),
+    WARM_AMBER("Warm Amber")
 }
 
-enum class ThemeAccent(val label: String) {
-    CRIMSON_RED("Crimson Red"),
-    EMERALD_MINT("Emerald Mint"),
-    WARM_AMBER("Warm Amber"),
-    SAPPHIRE_BLUE("Sapphire Blue")
+enum class ThemeAccent(val label: String, val description: String) {
+    BOTANICAL_SAGE("Botanical Sage", "Eucalyptus green & warm stone"),
+    NORDIC_SLATE("Nordic Slate", "Deep fjord blue & mist teal"),
+    WARM_CLAY_SAND("Warm Clay", "Terracotta, oat & espresso"),
+    FOREST_MOSS("Forest Moss", "Deep woodland pine & olive"),
+    TWILIGHT_LAVENDER("Twilight Lavender", "Soft dusk periwinkle & stone"),
+    DYNAMIC_MATERIAL_YOU("Material You", "Matches wallpaper (Android 12+)")
+}
+
+enum class SurfaceMode(val label: String) {
+    FOLLOW_SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark"),
+    AMOLED_BLACK("AMOLED")
 }
 
 data class GuardSettings(
@@ -66,7 +75,7 @@ data class GuardSettings(
     val strictStudyEndsAtMillis: Long = 0L,
     val monitorServiceEnabled: Boolean = true,
     // Overlays & Call-Safe Media Auto-Pause
-    val overlayBackdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.RED_STOP_WASH,
+    val overlayBackdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.FROSTED_PINE,
     val softRedTintWarningEnabled: Boolean = true,
     val autoPauseMediaEnabled: Boolean = true,
     // Ear Health (WHO 60/60)
@@ -90,7 +99,7 @@ data class GuardSettings(
     val earnedBreakSeconds: Long = 0L,
     val studyEarnFocusMinutes: Int = 25,
     val studyEarnBreakMinutes: Int = 10,
-    // Full Pomodoro Engine preferences
+    // Full Pomodoro Engine + Desk Clock preferences
     val pomodoroFocusMinutes: Int = 25,
     val pomodoroShortBreakMinutes: Int = 5,
     val pomodoroLongBreakMinutes: Int = 15,
@@ -99,12 +108,18 @@ data class GuardSettings(
     val pomodoroAutoStartNextFocus: Boolean = false,
     val pomodoroKeepBreaksLocked: Boolean = false,
     val pomodoroAutoDndEnabled: Boolean = false,
+    val pomodoroDeskAutoEnter: Boolean = false,
+    val pomodoroDeskAutoDim: Boolean = true,
     val totalUrgesDefeated: Int = 0,
+    // Daily Study Goal & Weekly Streak Freeze
+    val dailyStudyGoalMinutes: Int = 60,
+    val streakFreezeUsedWeekKey: String = "",
     // Smart Modes, Soundscape, Theme & Streaks
     val activeSmartMode: SmartModePreset = SmartModePreset.NONE,
     val soundscapeMode: SoundscapeMode = SoundscapeMode.OFF,
     val darkThemeEnabled: Boolean = true,
-    val themeAccent: ThemeAccent = ThemeAccent.CRIMSON_RED,
+    val surfaceMode: SurfaceMode = SurfaceMode.DARK,
+    val themeAccent: ThemeAccent = ThemeAccent.BOTANICAL_SAGE,
     val currentStudyStreakDays: Int = 0,
     val longestStudyStreakDays: Int = 0,
     val lastStudyDateKey: String = ""
@@ -161,11 +176,17 @@ class UserPreferencesRepository(private val context: Context) {
         val POMO_AUTO_START_NEXT_FOCUS = booleanPreferencesKey("pomo_auto_start_next_focus")
         val POMO_KEEP_BREAKS_LOCKED = booleanPreferencesKey("pomo_keep_breaks_locked")
         val POMO_AUTO_DND = booleanPreferencesKey("pomo_auto_dnd")
+        val POMO_DESK_AUTO_ENTER = booleanPreferencesKey("pomo_desk_auto_enter")
+        val POMO_DESK_AUTO_DIM = booleanPreferencesKey("pomo_desk_auto_dim")
         val TOTAL_URGES_DEFEATED = intPreferencesKey("total_urges_defeated")
+
+        val DAILY_STUDY_GOAL_MIN = intPreferencesKey("daily_study_goal_min")
+        val STREAK_FREEZE_WEEK_KEY = stringPreferencesKey("streak_freeze_week_key")
 
         val ACTIVE_SMART_MODE = stringPreferencesKey("active_smart_mode")
         val SOUNDSCAPE_MODE = stringPreferencesKey("soundscape_mode")
         val DARK_THEME_ENABLED = booleanPreferencesKey("dark_theme_enabled")
+        val SURFACE_MODE = stringPreferencesKey("surface_mode")
         val THEME_ACCENT = stringPreferencesKey("theme_accent")
         val CURRENT_STREAK_DAYS = intPreferencesKey("current_streak_days")
         val LONGEST_STREAK_DAYS = intPreferencesKey("longest_streak_days")
@@ -173,6 +194,31 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     val settings: Flow<GuardSettings> = context.focusGuardDataStore.data.map { prefs ->
+        val legacyDark = prefs[Keys.DARK_THEME_ENABLED] ?: true
+        val resolvedSurfaceMode = prefs[Keys.SURFACE_MODE]
+            ?.let { runCatching { SurfaceMode.valueOf(it) }.getOrNull() }
+            ?: if (legacyDark) SurfaceMode.DARK else SurfaceMode.LIGHT
+
+        // Gracefully migrate retired Crimson/Red/Amber/Sapphire enum values to Botanical Sage defaults
+        val resolvedAccent = prefs[Keys.THEME_ACCENT]?.let { raw ->
+            when (raw) {
+                "CRIMSON_RED", "RED" -> ThemeAccent.BOTANICAL_SAGE
+                "EMERALD_MINT" -> ThemeAccent.FOREST_MOSS
+                "WARM_AMBER" -> ThemeAccent.WARM_CLAY_SAND
+                "SAPPHIRE_BLUE" -> ThemeAccent.NORDIC_SLATE
+                else -> runCatching { ThemeAccent.valueOf(raw) }.getOrNull() ?: ThemeAccent.BOTANICAL_SAGE
+            }
+        } ?: ThemeAccent.BOTANICAL_SAGE
+
+        // Gracefully migrate retired backdrop style names to Frosted Pine
+        val resolvedBackdrop = prefs[Keys.OVERLAY_BACKDROP_STYLE]?.let { raw ->
+            when (raw) {
+                "RED_STOP_WASH", "CALMING_GREEN_WASH" -> OverlayBackdropStyle.FROSTED_PINE
+                "DARK_BLUR" -> OverlayBackdropStyle.SOFT_DARK_DIM
+                else -> runCatching { OverlayBackdropStyle.valueOf(raw) }.getOrNull() ?: OverlayBackdropStyle.FROSTED_PINE
+            }
+        } ?: OverlayBackdropStyle.FROSTED_PINE
+
         GuardSettings(
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             dailyRecreationalBudgetMinutes = prefs[Keys.DAILY_RECREATIONAL_BUDGET_MIN] ?: 75,
@@ -189,9 +235,7 @@ class UserPreferencesRepository(private val context: Context) {
             strictStudyEndsAtMillis = prefs[Keys.STRICT_STUDY_ENDS_AT] ?: 0L,
             monitorServiceEnabled = prefs[Keys.MONITOR_SERVICE_ENABLED] ?: true,
 
-            overlayBackdropStyle = prefs[Keys.OVERLAY_BACKDROP_STYLE]
-                ?.let { runCatching { OverlayBackdropStyle.valueOf(it) }.getOrNull() }
-                ?: OverlayBackdropStyle.RED_STOP_WASH,
+            overlayBackdropStyle = resolvedBackdrop,
             softRedTintWarningEnabled = prefs[Keys.SOFT_RED_TINT_ENABLED] ?: true,
             autoPauseMediaEnabled = prefs[Keys.AUTO_PAUSE_MEDIA_ENABLED] ?: true,
 
@@ -226,7 +270,12 @@ class UserPreferencesRepository(private val context: Context) {
             pomodoroAutoStartNextFocus = prefs[Keys.POMO_AUTO_START_NEXT_FOCUS] ?: false,
             pomodoroKeepBreaksLocked = prefs[Keys.POMO_KEEP_BREAKS_LOCKED] ?: false,
             pomodoroAutoDndEnabled = prefs[Keys.POMO_AUTO_DND] ?: false,
+            pomodoroDeskAutoEnter = prefs[Keys.POMO_DESK_AUTO_ENTER] ?: false,
+            pomodoroDeskAutoDim = prefs[Keys.POMO_DESK_AUTO_DIM] ?: true,
             totalUrgesDefeated = prefs[Keys.TOTAL_URGES_DEFEATED] ?: 0,
+
+            dailyStudyGoalMinutes = (prefs[Keys.DAILY_STUDY_GOAL_MIN] ?: 60).coerceIn(15, 480),
+            streakFreezeUsedWeekKey = prefs[Keys.STREAK_FREEZE_WEEK_KEY] ?: "",
 
             activeSmartMode = prefs[Keys.ACTIVE_SMART_MODE]
                 ?.let { runCatching { SmartModePreset.valueOf(it) }.getOrNull() }
@@ -234,10 +283,9 @@ class UserPreferencesRepository(private val context: Context) {
             soundscapeMode = prefs[Keys.SOUNDSCAPE_MODE]
                 ?.let { runCatching { SoundscapeMode.valueOf(it) }.getOrNull() }
                 ?: SoundscapeMode.OFF,
-            darkThemeEnabled = prefs[Keys.DARK_THEME_ENABLED] ?: true,
-            themeAccent = prefs[Keys.THEME_ACCENT]
-                ?.let { runCatching { ThemeAccent.valueOf(it) }.getOrNull() }
-                ?: ThemeAccent.CRIMSON_RED,
+            darkThemeEnabled = resolvedSurfaceMode != SurfaceMode.LIGHT,
+            surfaceMode = resolvedSurfaceMode,
+            themeAccent = resolvedAccent,
             currentStudyStreakDays = prefs[Keys.CURRENT_STREAK_DAYS] ?: 0,
             longestStudyStreakDays = prefs[Keys.LONGEST_STREAK_DAYS] ?: 0,
             lastStudyDateKey = prefs[Keys.LAST_STUDY_DATE_KEY] ?: ""
@@ -255,6 +303,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun updateDailyRecreationalBudget(minutes: Int) {
         context.focusGuardDataStore.edit {
             it[Keys.DAILY_RECREATIONAL_BUDGET_MIN] = minutes.coerceIn(15, 240)
+        }
+    }
+
+    suspend fun setDailyStudyGoalMinutes(minutes: Int) {
+        context.focusGuardDataStore.edit {
+            it[Keys.DAILY_STUDY_GOAL_MIN] = minutes.coerceIn(15, 480)
         }
     }
 
@@ -340,7 +394,17 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setDarkThemeEnabled(enabled: Boolean) {
-        context.focusGuardDataStore.edit { it[Keys.DARK_THEME_ENABLED] = enabled }
+        context.focusGuardDataStore.edit {
+            it[Keys.DARK_THEME_ENABLED] = enabled
+            it[Keys.SURFACE_MODE] = if (enabled) SurfaceMode.DARK.name else SurfaceMode.LIGHT.name
+        }
+    }
+
+    suspend fun setSurfaceMode(mode: SurfaceMode) {
+        context.focusGuardDataStore.edit {
+            it[Keys.SURFACE_MODE] = mode.name
+            it[Keys.DARK_THEME_ENABLED] = mode != SurfaceMode.LIGHT
+        }
     }
 
     suspend fun setThemeAccent(accent: ThemeAccent) {
@@ -411,6 +475,14 @@ class UserPreferencesRepository(private val context: Context) {
         context.focusGuardDataStore.edit { it[Keys.POMO_AUTO_DND] = enabled }
     }
 
+    suspend fun setPomodoroDeskAutoEnter(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.POMO_DESK_AUTO_ENTER] = enabled }
+    }
+
+    suspend fun setPomodoroDeskAutoDim(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.POMO_DESK_AUTO_DIM] = enabled }
+    }
+
     suspend fun incrementTotalUrgesDefeated() {
         context.focusGuardDataStore.edit { prefs ->
             prefs[Keys.TOTAL_URGES_DEFEATED] = (prefs[Keys.TOTAL_URGES_DEFEATED] ?: 0) + 1
@@ -425,14 +497,30 @@ class UserPreferencesRepository(private val context: Context) {
         context.focusGuardDataStore.edit { it[Keys.SOUNDSCAPE_MODE] = mode.name }
     }
 
-    suspend fun recordStudyStreak(todayKey: String, yesterdayKey: String) {
+    suspend fun recordStudyStreak(
+        todayKey: String,
+        yesterdayKey: String,
+        twoDaysAgoKey: String = "",
+        currentWeekKey: String = ""
+    ) {
         context.focusGuardDataStore.edit { prefs ->
             val last = prefs[Keys.LAST_STUDY_DATE_KEY] ?: ""
             if (last == todayKey) return@edit
-            val nextStreak = if (last == yesterdayKey) {
-                (prefs[Keys.CURRENT_STREAK_DAYS] ?: 0) + 1
-            } else {
-                1
+            val existingStreak = prefs[Keys.CURRENT_STREAK_DAYS] ?: 0
+            val freezeUsedWeek = prefs[Keys.STREAK_FREEZE_WEEK_KEY] ?: ""
+            val canUseFreeze = currentWeekKey.isNotBlank() &&
+                freezeUsedWeek != currentWeekKey &&
+                twoDaysAgoKey.isNotBlank() &&
+                last == twoDaysAgoKey &&
+                existingStreak > 0
+
+            val nextStreak = when {
+                last == yesterdayKey -> existingStreak + 1
+                canUseFreeze -> {
+                    prefs[Keys.STREAK_FREEZE_WEEK_KEY] = currentWeekKey
+                    existingStreak + 1
+                }
+                else -> 1
             }
             val longest = maxOf(prefs[Keys.LONGEST_STREAK_DAYS] ?: 0, nextStreak)
             prefs[Keys.LAST_STUDY_DATE_KEY] = todayKey

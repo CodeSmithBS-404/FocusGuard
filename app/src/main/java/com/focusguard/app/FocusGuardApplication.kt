@@ -14,5 +14,6 @@ class FocusGuardApplication : Application() {
         container = AppContainer(this)
         NotificationHelper.ensureChannels(this)
         HealthWorkScheduler.scheduleAll(this)
+        com.focusguard.app.domain.routine.RoutineAlarmReceiver.scheduleNextCheck(this)
     }
 }

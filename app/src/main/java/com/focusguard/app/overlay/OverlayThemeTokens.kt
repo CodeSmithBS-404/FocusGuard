@@ -3,10 +3,10 @@ package com.focusguard.app.overlay
 import com.focusguard.app.core.prefs.OverlayBackdropStyle
 
 /**
- * Pure-Kotlin color tokens enforcing FocusGuard's strict Color System Split:
- * - Main App UI: Crimson / Ruby Red Dark Theme
- * - ALL Alert Pop-Up Windows: Calming, high-contrast Emerald / Forest Green (NEVER Red!)
- * - Full-screen blocking backdrop behind the green pop-up: configurable (default Red Stop Wash).
+ * Pure-Kotlin color tokens enforcing FocusGuard's calm natural pop-up aesthetic:
+ * - ALL Alert Pop-Up Windows: Soothing Natural Forest / Emerald Green (NEVER red!)
+ * - Full-screen blocking backdrop behind the green pop-up:
+ *   Frosted Pine (default) / Soft Dark Dim / Warm Amber.
  */
 object OverlayThemeTokens {
     // Strictly GREEN Alert Pop-Up Card Palette
@@ -25,18 +25,18 @@ object OverlayThemeTokens {
     const val BADGE_BG_HEX = "#14532D"
 
     // Full-screen blocking backdrop washes (behind the green pop-up card)
-    const val BACKDROP_RED_STOP_WASH_HEX = "#E6A50A14"      // rgba(165, 10, 20, 0.90)
-    const val BACKDROP_GREEN_WASH_HEX = "#EB062E1C"         // rgba(6, 46, 28, 0.92)
-    const val BACKDROP_DARK_BLUR_HEX = "#F00A0C10"          // rgba(10, 12, 16, 0.94)
+    const val BACKDROP_FROSTED_PINE_HEX = "#E60C251C"       // Calm translucent frosted pine
+    const val BACKDROP_SOFT_DARK_DIM_HEX = "#EB0B100E"      // Soft charcoal-slate dim
+    const val BACKDROP_WARM_AMBER_HEX = "#E03A2910"         // Gentle warm amber hush
 
-    // Non-blocking 10-second pre-shield red tint border wash
-    const val SOFT_RED_TINT_FILL_HEX = "#28C62828"
-    const val SOFT_RED_TINT_BORDER_HEX = "#CCFF4554"
+    // Non-blocking 10-second pre-shield subtle amber/sage tint border warning
+    const val SOFT_PRE_WARN_FILL_HEX = "#24D9A75A"
+    const val SOFT_PRE_WARN_BORDER_HEX = "#CC74BC96"
 
     fun backdropColorHexFor(style: OverlayBackdropStyle): String = when (style) {
-        OverlayBackdropStyle.RED_STOP_WASH -> BACKDROP_RED_STOP_WASH_HEX
-        OverlayBackdropStyle.CALMING_GREEN_WASH -> BACKDROP_GREEN_WASH_HEX
-        OverlayBackdropStyle.DARK_BLUR -> BACKDROP_DARK_BLUR_HEX
+        OverlayBackdropStyle.FROSTED_PINE -> BACKDROP_FROSTED_PINE_HEX
+        OverlayBackdropStyle.SOFT_DARK_DIM -> BACKDROP_SOFT_DARK_DIM_HEX
+        OverlayBackdropStyle.WARM_AMBER -> BACKDROP_WARM_AMBER_HEX
     }
 
     /**

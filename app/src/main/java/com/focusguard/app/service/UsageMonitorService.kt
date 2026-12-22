@@ -433,23 +433,30 @@ class UsageMonitorService : LifecycleService() {
             return
         }
 
-        // Priority 3: Strict Study Lock (Pomodoro) or Bedtime Wind-Down Guard
+        // Priority 3: Strict Study Lock (Pomodoro), Bedtime Wind-Down Guard, or active Scheduled Routine
         val bedtimeActive = settings.bedtimeGuardEnabled && isBedtimeWindDownNow(
             settings.bedtimeHour,
             settings.bedtimeMinute
         )
+        val nowTime = LocalTime.now()
+        val todayDow = java.time.LocalDate.now().dayOfWeek
+        val activeRoutine = container.scheduledRoutineRepository.getEnabledRoutines().firstOrNull { r ->
+            com.focusguard.app.domain.routine.RoutineScheduleMatcher.isWithinWindow(
+                nowTime, todayDow, r.startHour, r.startMinute, r.endHour, r.endMinute, r.daysMask
+            )
+        }
         val pomoLockActive = container.pomodoroTimerManager.state.value.isStrictLockActive || settings.strictStudyLockActive
-        if (pomoLockActive || bedtimeActive) {
+        if (pomoLockActive || bedtimeActive || activeRoutine != null) {
             if (strictBlockedLastPkg != fgPkg) {
                 strictBlockedLastPkg = fgPkg
                 container.pomodoroTimerManager.recordUrgeDefeated()
                 if (settings.autoPauseMediaEnabled) {
                     container.headphoneMonitor.pauseMediaSafely()
                 }
-                val reason = if (pomoLockActive) {
-                    "A Pomodoro focus session is currently active. Stay locked in!"
-                } else {
-                    "Bedtime wind-down is active to protect your melatonin & deep sleep."
+                val reason = when {
+                    pomoLockActive -> "A Pomodoro focus session is currently active. Stay locked in!"
+                    activeRoutine != null -> "Scheduled routine '${activeRoutine.name}' is active right now."
+                    else -> "Bedtime wind-down is active to protect your melatonin & deep sleep."
                 }
                 val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
                 container.overlayManager.showStrictStudyBlock(

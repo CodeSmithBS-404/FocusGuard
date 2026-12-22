@@ -6,6 +6,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [3.2.0] - 2026-12-22
+
+### Added
+- **Natural Color System & 6 In-App Color Theme Variations:**
+  - Retired the crimson/red theme in favor of calm, organic **Botanical Sage** (`#101412` warm deep charcoal-pine base, `#181E1B` elevated cards, `#29332D` hairline borders, `#5FA882`/`#74BC96` Eucalyptus Sage primary, `#D6C6B2` Warm Linen/Sand secondary, `#6CA6B0` Soft River Teal).
+  - Visual **Color Theme Variations Picker** in Settings > Appearance (persisted in DataStore, instant live switch): *Botanical Sage* (Default), *Nordic Slate*, *Warm Clay & Sand*, *Forest Moss*, *Twilight Lavender*, and *Material You Dynamic Wallpaper* (Android 12+, gracefully disabled on older versions).
+  - **Surface Mode Selector:** *Follow System / Light / Dark / Pure AMOLED Black*.
+  - Kept all over-app alert pop-ups **soothing Forest/Emerald Green**, updating the default full-screen blocking backdrop wash to calm **Frosted Pine** (*Frosted Pine / Soft Dark Dim / Warm Amber*).
+- **Brand-New Concentric Focus-Lens App Icon:** Minimal geometric outer focus lens + botanical horizon wave + organic leaf-spark strictly within the 66dp safe circle on a deep Pine-to-Slate gradient (`ic_launcher_*.xml`, Android 13+ `<monochrome>`, regenerated `mdpi`–`xxxhdpi` PNG fallbacks, and matching pure-white `ic_notification_status.xml`).
+- **Digital Wellbeing-Style "Today's Activity & Recent Usage":**
+  - Prominent **Today's Activity** card on Home + dedicated segmented view in Insights (*Today's Activity* | *Weekly & Heatmap*).
+  - Real `UsageEvents` parser (`TodayActivityAggregator`) computing Total Screen Time Today with **vs. yesterday delta pill**, **Phone Unlocks** (`KEYGUARD_HIDDEN`), **Total App Opens**, **Hourly Activity Bar Chart** (12 AM → Now), sorted **Used Apps Breakdown** (real icons, opens count, category badges, 1-tap quick dialog to set Daily Timer or track as distraction app), and merged **Chronological Timeline**.
+- **Lock-Screen Pomodoro & Full-Screen Desk Clock (`FocusClockActivity`):**
+  - Displays directly over the lock screen (`setShowWhenLocked(true)` + `setTurnScreenOn(true)`), supports portrait & landscape, and holds `FLAG_KEEP_SCREEN_ON` **strictly while visible and actively running** (auto-clears on pause, finish, background, or exit).
+  - Auto-fading Zen controls (5s timeout, tap to reveal), optional **OLED Auto-Dim** after 30s + gentle **3dp pixel shift every 60s**, and pure `#000000` background in AMOLED Black mode.
+  - Lock-screen live **chronometer countdown notification** (`VISIBILITY_PUBLIC`, `setUsesChronometer(true)`, `setChronometerCountDown(true)`, zero per-second battery drain) with Android 16+ (API 36+) Live Updates promotion guard.
+- **High-Value Daily-Driver Features:**
+  - **Scheduled Focus Routines (Auto-Pilot):** Room `scheduled_routines` table (`MIGRATION_3_4`), `RoutineScheduleMatcher` (supports same-day & overnight windows + weekday bitmasks), and `AlarmManager` triggers.
+  - **Local Offline Backup & Restore:** Pure-Kotlin zero-dependency JSON codec (`BackupSerializer`) via Android Storage Access Framework (*Export .json* / *Import .json*) — zero `INTERNET` permission.
+  - **Active Break Recharge Prompts:** Rotating calm wellness checklist during Pomodoro Short/Long Breaks (*Sip water · Relax jaw & shoulders · Look 20 ft away*).
+  - **App Icon Long-Press Shortcuts (`shortcuts.xml`):** *Start 25m Focus*, *Today's Activity*, and *Quick Note*.
+  - **Daily Study Goal & Weekly Streak Freeze:** Configurable daily target (default `60m/day`) with Home progress bar + **1 free Streak Freeze per week**.
+
+### Changed
+- Bumped `version.properties` to `3.2.0` (`VERSION_CODE=6`) with permanent JKS signing unchanged for seamless in-place updates.
+- Room database upgraded to `v4` (`MIGRATION_3_4`) preserving 100% of existing Notes, Tasks, Presets, and Usage History.
+
+---
+
 ## [3.1.0] - 2026-12-22
 
 ### Added

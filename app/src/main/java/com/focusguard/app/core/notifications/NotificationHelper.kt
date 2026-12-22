@@ -286,14 +286,26 @@ object NotificationHelper {
         phaseTitle: String,
         timeFormatted: String,
         subtitle: String,
-        isRunning: Boolean
+        isRunning: Boolean,
+        endEpochMillis: Long = 0L
     ) {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
         val pauseLabel = if (isRunning) "Pause" else "Resume"
-        val notification = NotificationCompat.Builder(context, CHANNEL_MONITOR_ONGOING)
+
+        val deskClockIntent = Intent(context, com.focusguard.app.FocusClockActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val deskPending = PendingIntent.getActivity(
+            context,
+            4100,
+            deskClockIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_MONITOR_ONGOING)
             .setSmallIcon(R.drawable.ic_notification_status)
-            .setContentTitle("$phaseTitle · $timeFormatted")
+            .setContentTitle(if (isRunning) phaseTitle else "$phaseTitle · $timeFormatted (Paused)")
             .setContentText(subtitle)
             .setOngoing(isRunning)
             .setOnlyAlertOnce(true)
@@ -301,7 +313,7 @@ object NotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setContentIntent(createOpenAppPendingIntent(context, "study", NOTIF_ID_POMODORO_ONGOING))
+            .setContentIntent(deskPending)
             .addAction(
                 0,
                 pauseLabel,
@@ -313,7 +325,7 @@ object NotificationHelper {
             )
             .addAction(
                 0,
-                "+5 Min",
+                "+5m",
                 pomodoroActionPendingIntent(
                     context,
                     com.focusguard.app.domain.timer.PomodoroActionReceiver.ACTION_EXTEND_5M,
@@ -329,7 +341,27 @@ object NotificationHelper {
                     4103
                 )
             )
-            .build()
+
+        if (isRunning && endEpochMillis > System.currentTimeMillis()) {
+            builder.setShowWhen(true)
+                .setWhen(endEpochMillis)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+        } else {
+            builder.setUsesChronometer(false)
+        }
+
+        var finalNotification = builder.build()
+
+        // Gracefully request Android 16+ (API 36+) Live Updates promotion when available
+        if (Build.VERSION.SDK_INT >= 36) {
+            runCatching {
+                val method = Notification.Builder::class.java.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
+                val platformBuilder = Notification.Builder.recoverBuilder(context, finalNotification)
+                method.invoke(platformBuilder, isRunning)
+                finalNotification = platformBuilder.build()
+            }
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -337,7 +369,7 @@ object NotificationHelper {
             return
         }
         try {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID_POMODORO_ONGOING, notification)
+            NotificationManagerCompat.from(context).notify(NOTIF_ID_POMODORO_ONGOING, finalNotification)
         } catch (_: SecurityException) {
             // Permission revoked between check and notify call
         }

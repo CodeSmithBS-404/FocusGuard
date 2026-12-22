@@ -30,6 +30,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     StudyAlarmScheduler.scheduleTask(context, task)
                 }
                 HealthWorkScheduler.scheduleAll(context)
+                com.focusguard.app.domain.routine.RoutineAlarmReceiver.scheduleNextCheck(context)
                 val settings = app.container.preferencesRepository.settings.first()
                 if (settings.monitorServiceEnabled && PermissionHelper.hasUsageAccess(context)) {
                     UsageMonitorService.start(context)

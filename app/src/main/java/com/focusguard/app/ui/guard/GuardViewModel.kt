@@ -34,6 +34,7 @@ data class GuardUiState(
     val liveMonitor: LiveMonitorSnapshot = LiveMonitorSnapshot(),
     val audioSnapshot: AudioHealthSnapshot = AudioHealthSnapshot(),
     val earToday: EarHealthSummaryEntity = EarHealthSummaryEntity(dateKey = ""),
+    val routines: List<com.focusguard.app.data.local.entity.ScheduledRoutineEntity> = emptyList(),
     val syncedEventCount: Int = 0
 )
 
@@ -80,7 +81,11 @@ class GuardViewModel(
         GuardLiveSlice(live, audio, ear, synced.history.syncedEventCount, notes)
     }
 
-    val uiState: StateFlow<GuardUiState> = combine(baseFlow, liveFlow) { base, live ->
+    val uiState: StateFlow<GuardUiState> = combine(
+        baseFlow,
+        liveFlow,
+        container.scheduledRoutineRepository.observeAllRoutines()
+    ) { base, live, routines ->
         val filtered = if (base.query.isBlank()) {
             base.apps
         } else {
@@ -99,6 +104,7 @@ class GuardViewModel(
             liveMonitor = live.live,
             audioSnapshot = live.audio,
             earToday = live.earToday ?: EarHealthSummaryEntity(dateKey = ""),
+            routines = routines,
             syncedEventCount = live.syncedEventCount
         )
     }.stateIn(
@@ -106,6 +112,24 @@ class GuardViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = GuardUiState()
     )
+
+    fun saveRoutine(routine: com.focusguard.app.data.local.entity.ScheduledRoutineEntity) {
+        viewModelScope.launch {
+            container.scheduledRoutineRepository.saveRoutine(routine)
+        }
+    }
+
+    fun toggleRoutine(id: Long, enabled: Boolean) {
+        viewModelScope.launch {
+            container.scheduledRoutineRepository.setEnabled(id, enabled)
+        }
+    }
+
+    fun deleteRoutine(routine: com.focusguard.app.data.local.entity.ScheduledRoutineEntity) {
+        viewModelScope.launch {
+            container.scheduledRoutineRepository.deleteRoutine(routine)
+        }
+    }
 
     fun onSearchChange(query: String) {
         searchQuery.value = query

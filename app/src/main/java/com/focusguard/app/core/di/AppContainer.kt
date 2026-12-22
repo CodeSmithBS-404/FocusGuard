@@ -43,6 +43,9 @@ class AppContainer(private val appContext: Context) {
     val focusSessionRepository: FocusSessionRepository by lazy {
         FocusSessionRepository(database.focusSessionDao())
     }
+    val scheduledRoutineRepository: com.focusguard.app.data.repository.ScheduledRoutineRepository by lazy {
+        com.focusguard.app.data.repository.ScheduledRoutineRepository(database.scheduledRoutineDao())
+    }
     val usageHistoryRepository: UsageHistoryRepository by lazy {
         UsageHistoryRepository(appContext.applicationContext, appLimitRepository)
     }

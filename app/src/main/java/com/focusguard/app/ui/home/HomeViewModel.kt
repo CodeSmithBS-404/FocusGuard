@@ -61,6 +61,12 @@ data class HomeDashboardState(
     val estimatedHoursReclaimed: Float = 0f,
     val currentStreakDays: Int = 0,
     val longestStreakDays: Int = 0,
+    val dailyStudyGoalMinutes: Int = 60,
+    val streakFreezeAvailable: Boolean = true,
+    val todayTotalScreenSeconds: Long = 0L,
+    val todayDeltaVsYesterdaySeconds: Long = 0L,
+    val todayUnlockCount: Int = 0,
+    val todayAppOpens: Int = 0,
     val totalUrgesDefeated: Int = 0,
     val isServiceRunning: Boolean = false,
     val studyToUnlockEnabled: Boolean = false,
@@ -195,6 +201,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val dangerWeekMin = (ear.week.sumOf { it.dangerSeconds } / 60L).toInt()
         val urgesTotal = maxOf(settings.totalUrgesDefeated, ear.urgesTotal)
 
+        val weekFields = java.time.temporal.WeekFields.ISO
+        val nowDate = LocalDate.now()
+        val currentWeekKey = "${nowDate.get(weekFields.weekBasedYear())}-W${nowDate.get(weekFields.weekOfWeekBasedYear())}"
+        val act = content.synced.todayActivity
+
         HomeDashboardState(
             screenHealthScore = screenScore,
             earHealthScore = earScore,
@@ -210,6 +221,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             estimatedHoursReclaimed = reclaimedHours,
             currentStreakDays = settings.currentStudyStreakDays,
             longestStreakDays = settings.longestStudyStreakDays,
+            dailyStudyGoalMinutes = settings.dailyStudyGoalMinutes,
+            streakFreezeAvailable = settings.streakFreezeUsedWeekKey != currentWeekKey,
+            todayTotalScreenSeconds = act.totalScreenSecondsToday,
+            todayDeltaVsYesterdaySeconds = act.deltaVsYesterdaySeconds,
+            todayUnlockCount = act.unlockCount,
+            todayAppOpens = act.totalAppOpens,
             totalUrgesDefeated = urgesTotal,
             isServiceRunning = serviceRunning,
             studyToUnlockEnabled = settings.studyToUnlockEnabled,

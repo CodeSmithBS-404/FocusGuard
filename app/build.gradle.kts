@@ -48,9 +48,9 @@ android {
             }
             if (candidateFile.exists()) {
                 storeFile = candidateFile
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "focusguard-dev"
-                keyAlias = System.getenv("KEY_ALIAS") ?: "focusguard-dev"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: "focusguard-dev"
+                storePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "focusguard-dev"
+                keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "focusguard-dev"
+                keyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "focusguard-dev"
             }
         }
     }

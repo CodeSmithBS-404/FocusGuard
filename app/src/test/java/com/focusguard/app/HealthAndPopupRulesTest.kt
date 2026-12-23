@@ -63,11 +63,11 @@ class HealthAndPopupRulesTest {
         )
         assertEquals(MonitorAction.None, suppressed)
 
-        // 16 minutes after first pop-up, hard intervention is allowed
+        // 16 minutes after first pop-up, hard intervention is allowed once limit/cap is met
         val second = tracker.onDistractionForeground(
             packageName = pkg,
             nowMillis = t0 + 16 * 60_000L,
-            deltaSeconds = 10L,
+            deltaSeconds = 31 * 60L,
             softLimitMinutes = 20,
             hardLimitMinutes = 30,
             dailyCapMinutes = 90,

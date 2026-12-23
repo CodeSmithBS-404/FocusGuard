@@ -102,6 +102,8 @@ import com.focusguard.app.domain.timer.PomodoroPhase
 import com.focusguard.app.domain.timer.PomodoroState
 import com.focusguard.app.ui.components.EmptyTasksIllustration
 import com.focusguard.app.ui.components.TonalCard
+import androidx.compose.material.icons.rounded.AutoAwesome
+import kotlinx.coroutines.launch
 import com.focusguard.app.ui.theme.TabularNumeralStyle
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -109,8 +111,12 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun StudyScreen(container: AppContainer) {
+fun StudyScreen(
+    container: AppContainer,
+    onOpenAiPlanner: () -> Unit = {}
+) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val viewModel: StudyViewModel = viewModel(
         factory = StudyViewModel.factory(
             taskRepository = container.studyTaskRepository,
@@ -124,8 +130,12 @@ fun StudyScreen(container: AppContainer) {
     val presets by viewModel.presets.collectAsStateWithLifecycle()
     val timerState by viewModel.pomodoroState.collectAsStateWithLifecycle()
     val guardSettings by viewModel.settings.collectAsStateWithLifecycle()
+    val habits by container.habitRepository.observeActiveHabits().collectAsStateWithLifecycle(initialValue = emptyList())
+    val habitLogs by container.habitRepository.observeLogsLast14Days().collectAsStateWithLifecycle(initialValue = emptyList())
+    val goals by container.goalRepository.observeAllGoals().collectAsStateWithLifecycle(initialValue = emptyList())
+    val milestones by container.goalRepository.observeAllMilestones().collectAsStateWithLifecycle(initialValue = emptyList())
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(1) } // Default to Pomodoro for zero surprise, Habits & Goals 1 tap away
     var showAddTaskDialog by remember { mutableStateOf(false) }
     var showManualPicker by remember { mutableStateOf(false) }
 
@@ -133,7 +143,7 @@ fun StudyScreen(container: AppContainer) {
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (selectedTab == 1) {
+            if (selectedTab == 2) {
                 FloatingActionButton(
                     onClick = { showAddTaskDialog = true },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -163,12 +173,19 @@ fun StudyScreen(container: AppContainer) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Study Hub",
+                        text = "Focus",
                         style = MaterialTheme.typography.headlineLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                    if (selectedTab == 0) {
-                        Row {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onOpenAiPlanner) {
+                            Icon(
+                                androidx.compose.material.icons.Icons.Rounded.AutoAwesome,
+                                contentDescription = "AI Focus Planner",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (selectedTab == 1) {
                             IconButton(onClick = { com.focusguard.app.FocusClockActivity.launch(context) }) {
                                 Icon(
                                     Icons.Rounded.Fullscreen,
@@ -188,39 +205,15 @@ fun StudyScreen(container: AppContainer) {
                 }
                 Spacer(Modifier.height(10.dp))
 
-                // Segmented toggle
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf("Pomodoro", "Tasks (${tasks.count { !it.isCompleted }})")
-                        .forEachIndexed { idx, label ->
-                            val active = selectedTab == idx
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-                                    )
-                                    .clickable { selectedTab = idx }
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                }
+                com.focusguard.app.ui.components.SegmentedPillBar(
+                    labels = listOf(
+                        "Habits",
+                        "Pomodoro",
+                        "Goals & Tasks"
+                    ),
+                    selectedIndex = selectedTab,
+                    onSelect = { selectedTab = it }
+                )
             }
 
             AnimatedContent(
@@ -228,15 +221,40 @@ fun StudyScreen(container: AppContainer) {
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = 20.dp),
-                label = "study_tab"
+                label = "focus_tab"
             ) { tab ->
-                if (tab == 0) {
-                    PomodoroTabContent(
+                when (tab) {
+                    0 -> com.focusguard.app.ui.focus.HabitsTabContent(
+                        habits = habits,
+                        logsLast14Days = habitLogs,
+                        anchorGateEnabled = guardSettings.habitAnchorGateEnabled,
+                        onToggleAnchorGate = { enabled ->
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).let {
+                                scope.launch { container.preferencesRepository.setHabitAnchorGateEnabled(enabled) }
+                            }
+                        },
+                        onToggleHabitLog = { id, dateKey, type ->
+                            scope.launch { container.habitRepository.toggleCompletion(id, dateKey, type) }
+                        },
+                        onSaveHabit = { h ->
+                            scope.launch { container.habitRepository.saveHabit(h) }
+                        },
+                        onDeleteHabit = { h ->
+                            scope.launch { container.habitRepository.deleteHabit(h) }
+                        }
+                    )
+
+                    1 -> PomodoroTabContent(
                         state = timerState,
                         tasks = tasks.filter { !it.isCompleted },
                         presets = presets,
                         soundscapeMode = guardSettings.soundscapeMode,
+                        soundscapeVolumePercent = guardSettings.soundscapeVolumePercent,
                         onSoundscapeChange = viewModel::setSoundscape,
+                        onSoundscapeVolumeChange = { vol ->
+                            container.soundscapeEngine.setVolumePercent(vol)
+                            scope.launch { container.preferencesRepository.setSoundscapeVolumePercent(vol) }
+                        },
                         studyToUnlockEnabled = guardSettings.studyToUnlockEnabled,
                         earnRatioLabel = "${guardSettings.studyEarnFocusMinutes}m → ${guardSettings.studyEarnBreakMinutes}m",
                         deskAutoEnter = guardSettings.pomodoroDeskAutoEnter,
@@ -271,12 +289,33 @@ fun StudyScreen(container: AppContainer) {
                         onSubmitReflection = viewModel::submitReflection,
                         onDismissReflection = viewModel::dismissReflection
                     )
-                } else {
-                    TasksTabContent(
-                        tasks = tasks,
-                        onToggleComplete = { viewModel.toggleTaskCompleted(context, it) },
-                        onDelete = { viewModel.deleteTask(context, it) }
-                    )
+
+                    else -> Column(modifier = Modifier.fillMaxSize()) {
+                        Box(modifier = Modifier.padding(top = 8.dp, bottom = 10.dp)) {
+                            com.focusguard.app.ui.focus.GoalsSectionCard(
+                                goals = goals,
+                                milestones = milestones,
+                                onCreateGoal = { title, desc, target, steps ->
+                                    scope.launch {
+                                        container.goalRepository.createGoalWithMilestones(title, desc, target, "Study", steps)
+                                    }
+                                },
+                                onToggleMilestone = { m ->
+                                    scope.launch { container.goalRepository.toggleMilestone(m) }
+                                },
+                                onDeleteGoal = { g ->
+                                    scope.launch { container.goalRepository.deleteGoal(g) }
+                                }
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            TasksTabContent(
+                                tasks = tasks,
+                                onToggleComplete = { viewModel.toggleTaskCompleted(context, it) },
+                                onDelete = { viewModel.deleteTask(context, it) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -320,7 +359,9 @@ private fun PomodoroTabContent(
     tasks: List<StudyTaskEntity>,
     presets: List<PomodoroPresetEntity>,
     soundscapeMode: SoundscapeMode,
+    soundscapeVolumePercent: Int,
     onSoundscapeChange: (SoundscapeMode) -> Unit,
+    onSoundscapeVolumeChange: (Int) -> Unit,
     studyToUnlockEnabled: Boolean,
     earnRatioLabel: String,
     deskAutoEnter: Boolean,
@@ -691,42 +732,13 @@ private fun PomodoroTabContent(
             }
         }
 
-        // Offline Focus Soundscape (never clipped!)
-        TonalCard(contentPadding = 16.dp) {
-            Text(
-                text = "Offline Focus Soundscape",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Zero internet, zero large files. Auto-capped safely under 50% and pauses on Ear Rest breaks.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SoundscapeMode.entries.forEach { mode ->
-                    val label = when (mode) {
-                        SoundscapeMode.OFF -> "Off"
-                        SoundscapeMode.BROWN_NOISE -> "Brown Noise"
-                        SoundscapeMode.GENTLE_RAIN -> "Gentle Rain"
-                    }
-                    FilterChip(
-                        selected = soundscapeMode == mode,
-                        onClick = { onSoundscapeChange(mode) },
-                        label = { Text(label, maxLines = 1, softWrap = false) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
-                }
-            }
-        }
+        // Upgraded 4-Track Offline Focus Soundscape Mini-Player
+        com.focusguard.app.ui.components.SoundscapePlayerCard(
+            activeMode = soundscapeMode,
+            volumePercent = soundscapeVolumePercent,
+            onSelectMode = onSoundscapeChange,
+            onChangeVolume = onSoundscapeVolumeChange
+        )
 
         if (studyToUnlockEnabled) {
             TonalCard(

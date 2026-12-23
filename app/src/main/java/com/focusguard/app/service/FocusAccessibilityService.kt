@@ -30,13 +30,19 @@ class FocusAccessibilityService : AccessibilityService() {
         instance = this
     }
 
+    private var lastVolumePillElapsedMs: Long = -10_000L
+
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event == null || event.keyCode != KeyEvent.KEYCODE_VOLUME_UP) return false
         val app = applicationContext as? FocusGuardApplication ?: return false
         val blocked = app.container.headphoneMonitor.interceptVolumeUpKeyIfNeeded()
         if (blocked && event.action == KeyEvent.ACTION_DOWN) {
-            val cap = app.container.headphoneMonitor.currentCapPercent
-            app.container.overlayManager.showSafeVolumeCapPill(cap)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastVolumePillElapsedMs >= 5_000L) {
+                lastVolumePillElapsedMs = now
+                val cap = app.container.headphoneMonitor.currentCapPercent
+                app.container.overlayManager.showSafeVolumeCapPill(cap)
+            }
         }
         return blocked
     }
@@ -46,7 +52,24 @@ class FocusAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         if (pkg.isBlank() || pkg == packageName) return
 
-        // ~0.1s instant foreground notification to UsageMonitorService
+        // Picture-in-Picture (PiP) & floating window safety: ignore non-fullscreen windows
+        val cls = event.className?.toString().orEmpty()
+        if (!event.isFullScreen &&
+            (cls.contains("Pip", ignoreCase = true) ||
+                cls.contains("PictureInPicture", ignoreCase = true) ||
+                cls.contains("Overlay", ignoreCase = true) ||
+                cls.contains("Dialog", ignoreCase = true) ||
+                cls.contains("PopupWindow", ignoreCase = true) ||
+                cls.contains("Toast", ignoreCase = true))
+        ) {
+            return
+        }
+
+        // Ignore transition frames for an app actively exiting within the 4s grace window
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        if (LiveMonitorBridge.coordinator.isSuppressedDuringExit(pkg, elapsed)) return
+
+        // ~0.1s instant foreground notification to UsageMonitorService via coordinator
         LiveMonitorBridge.notifyInstantForeground(pkg)
 
         // Anti-Bypass Settings Shield strictly while Extreme Mode is actively running
@@ -58,13 +81,13 @@ class FocusAccessibilityService : AccessibilityService() {
             if (!extremeActive || !settings.antiBypassEnabled) return@launch
 
             if (ExtremeSafetyPolicy.isSettingsPackage(pkg)) {
-                val cls = event.className?.toString().orEmpty()
                 val sensitiveScreen = cls.contains("InstalledAppDetails", ignoreCase = true) ||
                     cls.contains("AppInfo", ignoreCase = true) ||
                     cls.contains("AccessibilitySettings", ignoreCase = true) ||
                     cls.contains("DeviceAdmin", ignoreCase = true) ||
                     cls.contains("SubSettings", ignoreCase = true)
                 if (sensitiveScreen) {
+                    LiveMonitorBridge.beginExit(pkg, android.os.SystemClock.elapsedRealtime())
                     performGlobalAction(GLOBAL_ACTION_HOME)
                     app.container.overlayManager.showStrictStudyBlock(
                         appName = "Settings",

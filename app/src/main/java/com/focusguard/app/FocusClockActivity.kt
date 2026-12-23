@@ -300,7 +300,9 @@ class FocusClockActivity : ComponentActivity() {
                                     val next = when (soundscape) {
                                         SoundscapeMode.OFF -> SoundscapeMode.BROWN_NOISE
                                         SoundscapeMode.BROWN_NOISE -> SoundscapeMode.GENTLE_RAIN
-                                        SoundscapeMode.GENTLE_RAIN -> SoundscapeMode.OFF
+                                        SoundscapeMode.GENTLE_RAIN -> SoundscapeMode.PINK_NOISE
+                                        SoundscapeMode.PINK_NOISE -> SoundscapeMode.DEEP_HUM
+                                        SoundscapeMode.DEEP_HUM -> SoundscapeMode.OFF
                                     }
                                     container.soundscapeEngine.setMode(next)
                                     scope.launch { container.preferencesRepository.setSoundscapeMode(next) }

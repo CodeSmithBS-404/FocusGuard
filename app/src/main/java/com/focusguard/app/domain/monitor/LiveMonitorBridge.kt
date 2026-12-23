@@ -29,6 +29,8 @@ object LiveMonitorBridge {
     @Volatile
     var onInstantForegroundChanged: ((packageName: String) -> Unit)? = null
 
+    val coordinator = ForegroundAppCoordinator()
+
     fun update(transform: (LiveMonitorSnapshot) -> LiveMonitorSnapshot) {
         _state.value = transform(_state.value)
     }
@@ -39,5 +41,9 @@ object LiveMonitorBridge {
 
     fun notifyInstantForeground(packageName: String) {
         onInstantForegroundChanged?.invoke(packageName)
+    }
+
+    fun beginExit(packageName: String?, elapsedMs: Long = android.os.SystemClock.elapsedRealtime()) {
+        coordinator.beginExit(packageName ?: _state.value.activeDistractionPackage, elapsedMs)
     }
 }

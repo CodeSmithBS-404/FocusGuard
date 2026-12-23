@@ -26,7 +26,7 @@ data class BottomNavDestination(
 
 val bottomNavDestinations = listOf(
     BottomNavDestination(NavRoute.Home, "Home", Icons.Rounded.Home),
-    BottomNavDestination(NavRoute.Study, "Study", Icons.Rounded.Timer),
+    BottomNavDestination(NavRoute.Study, "Focus", Icons.Rounded.Timer),
     BottomNavDestination(NavRoute.Notes, "Notes", Icons.Rounded.Description),
     BottomNavDestination(NavRoute.Guard, "Guard", Icons.Rounded.Shield),
     BottomNavDestination(NavRoute.Insights, "Insights", Icons.Rounded.BarChart)

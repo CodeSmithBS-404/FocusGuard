@@ -52,6 +52,24 @@ class AppContainer(private val appContext: Context) {
             triggerDao = database.cravingTriggerDao()
         )
     }
+    val habitRepository: com.focusguard.app.data.repository.HabitRepository by lazy {
+        com.focusguard.app.data.repository.HabitRepository(database.habitDao())
+    }
+    val goalRepository: com.focusguard.app.data.repository.GoalRepository by lazy {
+        com.focusguard.app.data.repository.GoalRepository(database.goalDao())
+    }
+    val neuralFeedbackRepository: com.focusguard.app.data.repository.NeuralFeedbackRepository by lazy {
+        com.focusguard.app.data.repository.NeuralFeedbackRepository(database.neuralFeedbackDao())
+    }
+    val aiChatRepository: com.focusguard.app.data.repository.AiChatRepository by lazy {
+        com.focusguard.app.data.repository.AiChatRepository(database.aiChatDao())
+    }
+    val apiKeyVault: com.focusguard.app.core.security.ApiKeyVault by lazy {
+        com.focusguard.app.core.security.ApiKeyVault(appContext.applicationContext)
+    }
+    val neuralEngine: com.focusguard.app.domain.neural.NeuralAdaptiveEngine by lazy {
+        com.focusguard.app.domain.neural.NeuralAdaptiveEngine()
+    }
     val usageHistoryRepository: UsageHistoryRepository by lazy {
         UsageHistoryRepository(
             context = appContext.applicationContext,

@@ -479,6 +479,112 @@ fun SettingsScreen(
 
             TestModeSection(container = container, onOpenPermissions = onOpenPermissions)
 
+            // AI Planner & On-Device Neural Engine Settings
+            TonalCard {
+                var apiKeyInput by remember { mutableStateOf("") }
+                var hasStoredKey by remember { mutableStateOf(container.apiKeyVault.hasApiKey()) }
+                var modelInput by remember(settings.aiGeminiModel) { mutableStateOf(settings.aiGeminiModel) }
+
+                Text("AI Planner (Optional Gemini BYO Key)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (hasStoredKey) "Encrypted API key saved in Android Keystore." else "Using Offline Smart Mode (zero internet). Paste a free-tier Google AI Studio key anytime.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = { apiKeyInput = it },
+                    label = { Text(if (hasStoredKey) "Replace Gemini API key" else "Gemini API key") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            container.apiKeyVault.saveApiKey(apiKeyInput)
+                            hasStoredKey = container.apiKeyVault.hasApiKey()
+                            apiKeyInput = ""
+                            Toast.makeText(context, if (hasStoredKey) "Key encrypted & saved" else "Key cleared", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f).height(42.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) { Text("Save Key", maxLines = 1, softWrap = false) }
+                    if (hasStoredKey) {
+                        OutlinedButton(
+                            onClick = {
+                                container.apiKeyVault.clearApiKey()
+                                hasStoredKey = false
+                                Toast.makeText(context, "Key removed — Offline Mode", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.height(42.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text("Clear", maxLines = 1, softWrap = false) }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Gemini Model ID", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(4.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    com.focusguard.app.domain.ai.GeminiRestClient.PRESET_MODELS.forEach { preset ->
+                        val active = modelInput == preset
+                        androidx.compose.material3.FilterChip(
+                            selected = active,
+                            onClick = {
+                                modelInput = preset
+                                scope.launch { container.preferencesRepository.setAiGeminiModel(preset) }
+                            },
+                            label = {
+                                Text(
+                                    preset.removePrefix("gemini-"),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    value = modelInput,
+                    onValueChange = {
+                        modelInput = it
+                        scope.launch { container.preferencesRepository.setAiGeminiModel(it) }
+                    },
+                    label = { Text("Custom model ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Share Today's Focus Context", style = MaterialTheme.typography.titleSmall)
+                        Text("Off by default — opt in for tailored advice", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    com.focusguard.app.ui.components.CompactSwitch(
+                        checked = settings.aiShareFocusContext,
+                        onCheckedChange = { scope.launch { container.preferencesRepository.setAiShareFocusContext(it) } }
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        container.neuralEngine.resetWeights()
+                        scope.launch {
+                            container.preferencesRepository.setNeuralWeightsJson("")
+                            container.neuralFeedbackRepository.clearAll()
+                        }
+                        Toast.makeText(context, "Neural weights reset", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text("Reset Neural Weights", maxLines = 1, softWrap = false) }
+            }
+
             TonalCard {
                 Text("About FocusGuard", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
@@ -488,7 +594,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    "100% local-first · Zero INTERNET permission · allowBackup=false · Consistent JKS signing for seamless in-place updates.",
+                    "Local-first · On-device Neural Adaptive Engine · INTERNET used strictly for user-initiated Gemini AI Planner chats · allowBackup=false · Permanent JKS signing.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

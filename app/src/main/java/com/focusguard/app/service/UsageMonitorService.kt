@@ -191,17 +191,33 @@ class UsageMonitorService : LifecycleService() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
+        container.headphoneMonitor.onHeadphonesDisconnected = {
+            container.overlayManager.dismissSafeVolumePill()
+        }
         container.headphoneMonitor.start()
-
-        // Hook opt-in FocusAccessibilityService for ~0.1s instant detection & auto-dismiss on exit
-        LiveMonitorBridge.onInstantForegroundChanged = { pkg ->
-            if (pkg != currentForegroundPackage) {
-                lifecycleScope.launch(Dispatchers.IO) { flushBatchedLogs(System.currentTimeMillis()) }
+        lifecycleScope.launch(Dispatchers.IO) {
+            val savedWeights = container.preferencesRepository.settings.first().neuralWeightsJson
+            if (savedWeights.isNotBlank()) {
+                container.neuralEngine.importFromJson(savedWeights)
             }
-            currentForegroundPackage = pkg
-            strictBlockedLastPkg = null
-            preWarningShownForPkg = null
-            lifecycleScope.launch(Dispatchers.IO) { evaluateForeground(deltaSeconds = 0L) }
+        }
+
+        // Hook opt-in FocusAccessibilityService for ~0.1s instant detection via synchronized coordinator
+        LiveMonitorBridge.onInstantForegroundChanged = { pkg ->
+            val elapsed = android.os.SystemClock.elapsedRealtime()
+            val changed = LiveMonitorBridge.coordinator.onForegroundDetected(
+                packageName = pkg,
+                elapsedMs = elapsed,
+                fromAccessibility = true,
+                accessibilityActive = true
+            )
+            if (changed) {
+                lifecycleScope.launch(Dispatchers.IO) { flushBatchedLogs(System.currentTimeMillis()) }
+                currentForegroundPackage = pkg
+                strictBlockedLastPkg = null
+                preWarningShownForPkg = null
+                lifecycleScope.launch(Dispatchers.IO) { evaluateForeground(deltaSeconds = 0L, fromAccessibility = true) }
+            }
         }
 
         // Hook Task Due reminder overlay STRICTLY when inside an actively tracked distraction app
@@ -315,9 +331,10 @@ class UsageMonitorService : LifecycleService() {
         }
     }
 
-    private suspend fun evaluateForeground(deltaSeconds: Long) {
+    private suspend fun evaluateForeground(deltaSeconds: Long, fromAccessibility: Boolean = false) {
         val container = (application as FocusGuardApplication).container
         val now = System.currentTimeMillis()
+        val elapsedMs = android.os.SystemClock.elapsedRealtime()
         checkMidnightRollover(now, container)
         val settings = container.preferencesRepository.settings.first()
 
@@ -348,15 +365,34 @@ class UsageMonitorService : LifecycleService() {
             return
         }
 
-        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val startQuery = if (lastEventPollMillis > 0L && (now - lastEventPollMillis) < 3 * 3600_000L) {
-            lastEventPollMillis - 1000L
+        val accessibilityActive = LiveMonitorBridge.accessibilityConnected.value
+        val resolvedPkg = if (fromAccessibility) {
+            LiveMonitorBridge.coordinator.currentPackage() ?: currentForegroundPackage
         } else {
-            now - 2 * 60 * 60 * 1000L
+            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val startQuery = if (lastEventPollMillis > 0L && (now - lastEventPollMillis) < 3 * 3600_000L) {
+                lastEventPollMillis - 1000L
+            } else {
+                now - 2 * 60 * 60 * 1000L
+            }
+            val events = readRawEvents(usm, startQuery, now)
+            lastEventPollMillis = now
+            val next = UsageHistoryAggregator.resolveForegroundFromEvents(events, currentForegroundPackage)
+            if (LiveMonitorBridge.coordinator.isSuppressedDuringExit(next, elapsedMs)) {
+                return
+            }
+            LiveMonitorBridge.coordinator.onForegroundDetected(
+                packageName = next,
+                elapsedMs = elapsedMs,
+                fromAccessibility = false,
+                accessibilityActive = accessibilityActive
+            )
+            next
         }
-        val events = readRawEvents(usm, startQuery, now)
-        val resolvedPkg = UsageHistoryAggregator.resolveForegroundFromEvents(events, currentForegroundPackage)
-        lastEventPollMillis = now
+
+        if (LiveMonitorBridge.coordinator.isSuppressedDuringExit(resolvedPkg, elapsedMs)) {
+            return
+        }
 
         if (resolvedPkg != currentForegroundPackage) {
             flushBatchedLogs(now)
@@ -454,6 +490,26 @@ class UsageMonitorService : LifecycleService() {
                     remainingLabel = "${minsLeft}m remaining",
                     pinnedNoteTitle = pinnedNote?.title,
                     pinnedNoteBody = pinnedNote?.content,
+                    onDismissed = { container.headphoneMonitor.releaseMediaPause() }
+                )
+            }
+            return
+        }
+
+        // Priority 1.5: Habit-to-Unlock (Morning Anchor Gate)
+        if (settings.habitAnchorGateEnabled && container.habitRepository.isAnchorHabitPendingToday()) {
+            if (strictBlockedLastPkg != fgPkg) {
+                strictBlockedLastPkg = fgPkg
+                if (settings.autoPauseMediaEnabled) {
+                    container.headphoneMonitor.pauseMediaSafely()
+                }
+                val topHabit = container.habitRepository.getTopPendingStarterHabit()
+                container.overlayManager.showStrictStudyBlock(
+                    appName = appLimit.appName,
+                    reason = "Complete your Anchor Habit first: ${topHabit?.twoMinStarter?.ifBlank { topHabit.title } ?: "Check off your Anchor Habit in Focus tab"}",
+                    backdropStyle = settings.overlayBackdropStyle,
+                    allowSnooze = false,
+                    isExtreme = false,
                     onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                 )
             }
@@ -624,8 +680,38 @@ class UsageMonitorService : LifecycleService() {
                 ) {
                     return
                 }
+                if (!LiveMonitorBridge.coordinator.shouldAllowOverlayTrigger(fgPkg, elapsedMs)) {
+                    return
+                }
                 val nextTask = container.studyTaskRepository.getNextUpcomingTask()
                 val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
+                val topHabit = container.habitRepository.getTopPendingStarterHabit()
+                val habitSwapText = topHabit?.let { it.twoMinStarter.ifBlank { it.title } }
+
+                val todayOpens = container.usageHistoryRepository.getTodayAppOpens(fgPkg, currentTrackingDate).coerceAtLeast(1)
+                val dailyOpensCap = (recoveryPlan?.currentDailyOpensCap ?: 12).coerceAtLeast(1)
+                val nowDate = java.time.LocalDate.now()
+                val nowHour = java.time.LocalTime.now().hour
+                val isWeekend = nowDate.dayOfWeek == java.time.DayOfWeek.SATURDAY || nowDate.dayOfWeek == java.time.DayOfWeek.SUNDAY
+                val studyMinsToday = (container.usageLogRepository.getTodayStudySeconds() / 60L).toFloat()
+                val neuralFeatures = com.focusguard.app.domain.neural.NeuralFeatures(
+                    hourOfDay = nowHour,
+                    isWeekend = isWeekend,
+                    unlocksLast30Mins = container.usageHistoryRepository.snapshot.value.todayActivity.unlockCount.coerceAtMost(12),
+                    appSwitchesLast10Mins = 0,
+                    sessionMinutes = (elapsedSec / 60f),
+                    sessionLimitMinutes = appLimit.hardLimitMinutes.toFloat().coerceAtLeast(1f),
+                    todayAppMinutes = (todaySeconds / 60f),
+                    dailyCapMinutes = effectiveCapMinutes.toFloat().coerceAtLeast(1f),
+                    todayAppOpens = todayOpens,
+                    dailyOpensCap = dailyOpensCap,
+                    studyMinutesToday = studyMinsToday,
+                    historicalRelapseRateAtHour = container.neuralEngine.getHistoricalRelapseRate(nowHour),
+                    fatigueOrBedtimeProximity = if (bedtimeActive) 1f else if (nowHour >= 22 || nowHour <= 5) 0.7f else 0.15f
+                )
+                val prediction = container.neuralEngine.predict(neuralFeatures)
+                val strategyUsed = prediction.bestStrategy
+
                 val recallSnippet = if (settings.flashRecallEnabled && pinnedNote != null) {
                     pinnedNote.checklist.firstOrNull { !it.isChecked }?.text
                         ?: pinnedNote.content.lineSequence().firstOrNull { it.isNotBlank() }?.take(80)
@@ -633,9 +719,9 @@ class UsageMonitorService : LifecycleService() {
                     null
                 }
                 val reason = if (action.dailyCapReached) {
-                    "Daily cap (${appLimit.dailyCapMinutes}m) reached"
+                    "Daily cap (${effectiveCapMinutes}m) reached · Risk ${prediction.relapseRiskPercent}%"
                 } else {
-                    "Continuous session limit reached"
+                    "Continuous session limit · Risk ${prediction.relapseRiskPercent}%"
                 }
                 if (settings.autoPauseMediaEnabled) {
                     container.headphoneMonitor.pauseMediaSafely()
@@ -644,11 +730,30 @@ class UsageMonitorService : LifecycleService() {
 
                 val reentryMins = appLimit.reentryCooldownMinutes.coerceIn(2, 30)
                 val exitCallback: (com.focusguard.app.overlay.ExitActionMode) -> Unit = {
+                    LiveMonitorBridge.beginExit(fgPkg)
                     if (settings.autoPauseMediaEnabled) {
                         container.headphoneMonitor.pauseMediaSafely()
                     }
                     container.pomodoroTimerManager.recordUrgeDefeated()
                     sessionTracker.activateReentryCooldown(fgPkg, reentryMins, System.currentTimeMillis())
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        container.neuralEngine.trainOnline(
+                            features = neuralFeatures,
+                            didRelapse = action.dailyCapReached,
+                            strategyUsed = strategyUsed,
+                            strategyRewardPositive = true
+                        )
+                        container.preferencesRepository.setNeuralWeightsJson(container.neuralEngine.exportToJson())
+                        container.neuralFeedbackRepository.record(
+                            com.focusguard.app.data.local.entity.NeuralFeedbackEntity(
+                                packageName = fgPkg,
+                                strategyName = strategyUsed.name,
+                                outcomePositive = true,
+                                hourOfDay = nowHour,
+                                predictedRiskPercent = prediction.relapseRiskPercent
+                            )
+                        )
+                    }
                 }
 
                 val useAutoExit = settings.normalModeAutoForceExit ||
@@ -675,11 +780,42 @@ class UsageMonitorService : LifecycleService() {
                             ?: "Use Notes → Pin as Study Focus to pull your goals here.",
                         backdropStyle = settings.overlayBackdropStyle,
                         allowSnooze = true,
+                        countdownSeconds = prediction.recommendedPauseSeconds.coerceAtLeast(5),
                         flashRecallSnippet = recallSnippet,
+                        habitSwapTitle = habitSwapText,
+                        onHabitSwap = {
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                container.neuralEngine.trainOnline(
+                                    features = neuralFeatures,
+                                    didRelapse = false,
+                                    strategyUsed = com.focusguard.app.domain.neural.InterventionStrategy.HABIT_SWAP,
+                                    strategyRewardPositive = true
+                                )
+                                container.preferencesRepository.setNeuralWeightsJson(container.neuralEngine.exportToJson())
+                            }
+                        },
                         onExitAction = exitCallback,
                         onSnooze = {
                             sessionTracker.snooze(fgPkg, durationMinutes = 5)
                             container.headphoneMonitor.releaseMediaPause()
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                container.neuralEngine.trainOnline(
+                                    features = neuralFeatures,
+                                    didRelapse = true,
+                                    strategyUsed = strategyUsed,
+                                    strategyRewardPositive = false
+                                )
+                                container.preferencesRepository.setNeuralWeightsJson(container.neuralEngine.exportToJson())
+                                container.neuralFeedbackRepository.record(
+                                    com.focusguard.app.data.local.entity.NeuralFeedbackEntity(
+                                        packageName = fgPkg,
+                                        strategyName = strategyUsed.name,
+                                        outcomePositive = false,
+                                        hourOfDay = nowHour,
+                                        predictedRiskPercent = prediction.relapseRiskPercent
+                                    )
+                                )
+                            }
                         },
                         onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                     )
@@ -690,14 +826,27 @@ class UsageMonitorService : LifecycleService() {
                 if (detoxActive &&
                     speedBumpShownForPkg != fgPkg &&
                     !container.overlayManager.isDistractionOverlayShowing &&
+                    LiveMonitorBridge.coordinator.shouldAllowOverlayTrigger(fgPkg, elapsedMs) &&
                     (settings.preOpenSpeedBumpEnabled || settings.intentionTriggerCheckEnabled || settings.dailyOpenTrafficCapEnabled)
                 ) {
                     speedBumpShownForPkg = fgPkg
                     val todayOpens = container.usageHistoryRepository.getTodayAppOpens(fgPkg, currentTrackingDate).coerceAtLeast(1)
                     val dailyOpensCap = (recoveryPlan?.currentDailyOpensCap ?: 12).coerceAtLeast(1)
                     val remainingMin = ((effectiveCapSec - todaySeconds).coerceAtLeast(0L) / 60L).toInt()
+                    val nowHour = java.time.LocalTime.now().hour
+                    val neuralPred = container.neuralEngine.predict(
+                        com.focusguard.app.domain.neural.NeuralFeatures(
+                            hourOfDay = nowHour,
+                            todayAppMinutes = todaySeconds / 60f,
+                            dailyCapMinutes = effectiveCapMinutes.toFloat().coerceAtLeast(1f),
+                            todayAppOpens = todayOpens,
+                            dailyOpensCap = dailyOpensCap,
+                            historicalRelapseRateAtHour = container.neuralEngine.getHistoricalRelapseRate(nowHour),
+                            fatigueOrBedtimeProximity = if (bedtimeActive) 1f else if (nowHour >= 22 || nowHour <= 5) 0.7f else 0.15f
+                        )
+                    )
                     val stageObj = com.focusguard.app.domain.recovery.RecoveryStage.fromLevel(recoveryPlan?.stageLevel ?: 2)
-                    val pauseSecs = stageObj.speedBumpSeconds.coerceIn(3, 8)
+                    val basePause = maxOf(stageObj.speedBumpSeconds, neuralPred.recommendedPauseSeconds).coerceIn(3, 8)
                     val overTrafficCap = settings.dailyOpenTrafficCapEnabled && todayOpens > dailyOpensCap
                     if (settings.preOpenSpeedBumpEnabled || settings.intentionTriggerCheckEnabled || overTrafficCap) {
                         container.overlayManager.showPreOpenSpeedBump(
@@ -705,11 +854,27 @@ class UsageMonitorService : LifecycleService() {
                             visitNumber = todayOpens,
                             dailyOpensCap = dailyOpensCap,
                             remainingMinutes = remainingMin,
-                            pauseSeconds = if (overTrafficCap) pauseSecs.coerceAtLeast(6) else pauseSecs,
-                            onNevermindClose = { container.pomodoroTimerManager.recordUrgeDefeated() },
+                            pauseSeconds = if (overTrafficCap) basePause.coerceAtLeast(7) else basePause,
+                            onNevermindClose = {
+                                LiveMonitorBridge.beginExit(fgPkg)
+                                container.pomodoroTimerManager.recordUrgeDefeated()
+                            },
                             onTriggerChosen = { triggerLabel ->
                                 lifecycleScope.launch(Dispatchers.IO) {
                                     container.recoveryRepository.logTrigger(fgPkg, triggerLabel)
+                                    container.neuralEngine.trainOnline(
+                                        features = com.focusguard.app.domain.neural.NeuralFeatures(
+                                            hourOfDay = nowHour,
+                                            todayAppMinutes = todaySeconds / 60f,
+                                            dailyCapMinutes = effectiveCapMinutes.toFloat().coerceAtLeast(1f),
+                                            todayAppOpens = todayOpens,
+                                            dailyOpensCap = dailyOpensCap,
+                                            historicalRelapseRateAtHour = container.neuralEngine.getHistoricalRelapseRate(nowHour),
+                                            fatigueOrBedtimeProximity = if (triggerLabel in listOf("Tired", "Late Night", "Stressed")) 0.85f else 0.35f
+                                        ),
+                                        didRelapse = false
+                                    )
+                                    container.preferencesRepository.setNeuralWeightsJson(container.neuralEngine.exportToJson())
                                 }
                             },
                             onContinue = {}

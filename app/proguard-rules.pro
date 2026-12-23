@@ -20,6 +20,11 @@
 # Keep Backup models & serializer
 -keep class com.focusguard.app.core.backup.** { *; }
 
+# Keep AI Planner DTOs & Neural Adaptive Engine state models
+-keep class com.focusguard.app.domain.ai.** { *; }
+-keep class com.focusguard.app.domain.neural.** { *; }
+-keep class com.focusguard.app.domain.habits.** { *; }
+
 # Keep enum names persisted in DataStore / Room
 -keepclassmembers enum com.focusguard.app.** {
     public static **[] values();

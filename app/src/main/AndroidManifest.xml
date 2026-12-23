@@ -32,6 +32,9 @@
     <!-- Opt-in Focus Do Not Disturb (never blocks incoming calls) -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
+    <!-- Optional: strictly for user-initiated Gemini AI Planner chat requests (BYO API key). Zero telemetry, zero background sync. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />

@@ -215,3 +215,67 @@ object VolumeCeilingMath {
     }
 }
 
+/**
+ * Pure-Kotlin state guard eliminating self-triggering volume clamp/toast loops
+ * and false-positive enforcement when audio routes to the built-in speaker.
+ */
+class VolumeGuardPolicy(
+    private val selfClampSuppressMs: Long = SELF_CLAMP_SUPPRESS_MS,
+    private val toastRateLimitMs: Long = TOAST_RATE_LIMIT_MS
+) {
+    @Volatile
+    private var lastSelfClampElapsedMs: Long = -10_000L
+    @Volatile
+    private var lastClampedIndex: Int = -1
+    @Volatile
+    private var lastToastElapsedMs: Long = -10_000L
+
+    fun recordSelfClamp(clampedIndex: Int, elapsedMs: Long) {
+        lastClampedIndex = clampedIndex
+        lastSelfClampElapsedMs = elapsedMs
+    }
+
+    fun shouldIgnoreVolumeCallback(elapsedMs: Long): Boolean {
+        return lastSelfClampElapsedMs >= 0L && (elapsedMs - lastSelfClampElapsedMs) < selfClampSuppressMs
+    }
+
+    fun lastClampedVolumeIndex(): Int = lastClampedIndex
+
+    fun shouldShowCapToast(elapsedMs: Long): Boolean {
+        if (lastToastElapsedMs >= 0L && (elapsedMs - lastToastElapsedMs) < toastRateLimitMs) {
+            return false
+        }
+        lastToastElapsedMs = elapsedMs
+        return true
+    }
+
+    fun resetDisconnectState() {
+        lastSelfClampElapsedMs = -10_000L
+        lastClampedIndex = -1
+    }
+
+    companion object {
+        const val SELF_CLAMP_SUPPRESS_MS = 600L
+        const val TOAST_RATE_LIMIT_MS = 5_000L
+
+        /**
+         * Returns true ONLY if active media routing is genuinely going to headphones/earbuds.
+         * If activeMediaDeviceTypes is non-empty and contains BUILTIN_SPEAKER (with no headset),
+         * immediately returns false even when Bluetooth radio or a smartwatch is connected.
+         */
+        fun isHeadphoneAudioRouted(
+            activeMediaDeviceTypes: List<Int>,
+            allOutputDeviceTypes: List<Int>,
+            headphoneTypeSet: Set<Int>,
+            speakerType: Int
+        ): Boolean {
+            if (activeMediaDeviceTypes.isNotEmpty()) {
+                val activeHasHeadphone = activeMediaDeviceTypes.any { it in headphoneTypeSet }
+                if (activeHasHeadphone) return true
+                if (speakerType in activeMediaDeviceTypes) return false
+            }
+            return allOutputDeviceTypes.any { it in headphoneTypeSet }
+        }
+    }
+}
+

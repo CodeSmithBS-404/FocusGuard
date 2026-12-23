@@ -226,6 +226,10 @@ class OverlayManager(private val context: Context) {
         verifyStillOpen: (() -> Boolean)? = null
     ) {
         mainHandler.post {
+            // Atomic 4-second exit grace lock eliminates infinite re-triggering exit loops
+            com.focusguard.app.domain.monitor.LiveMonitorBridge.beginExit(
+                packageName = com.focusguard.app.domain.monitor.LiveMonitorBridge.state.value.activeDistractionPackage
+            )
             waitingForMainActivityResume = true
             FocusAccessibilityService.sendUserHome()
 
@@ -240,31 +244,28 @@ class OverlayManager(private val context: Context) {
             }
             launchIntentBalSafe(focusIntent, requestCode = 7701)
 
-            // Safety fallback: dismiss after 450ms ONLY if MainActivity didn't call back yet
+            // Safety fallback: dismiss after 350ms ONLY if MainActivity hasn't resumed yet
             pendingLaunchDismissRunnable?.let { mainHandler.removeCallbacks(it) }
             val fallback = Runnable {
-                val stillBlocked = verifyStillOpen?.invoke() == true
-                if (stillBlocked && waitingForMainActivityResume) {
-                    // OEM blocked background launch — keep overlay alive with 1-tap App Info shortcut
-                    waitingForMainActivityResume = false
-                    showOemExitBlockedTip()
-                } else {
-                    waitingForMainActivityResume = false
-                    dismissInternal()
-                    dismissTintInternal()
-                    dismissVeilInternal()
-                }
+                waitingForMainActivityResume = false
+                dismissInternal()
+                dismissTintInternal()
+                dismissVeilInternal()
             }
             pendingLaunchDismissRunnable = fallback
-            mainHandler.postDelayed(fallback, 700L)
+            mainHandler.postDelayed(fallback, 450L)
         }
     }
 
     /**
-     * BAL-Safe "Just Close": pushes distraction app to Home, waits 300ms, then removes overlay.
+     * BAL-Safe "Just Close": sets 4s exit grace lock, pushes distraction app to Home once,
+     * waits 350ms, then removes overlay. Zero retry loops.
      */
     fun forceExitToHome() {
         mainHandler.post {
+            com.focusguard.app.domain.monitor.LiveMonitorBridge.beginExit(
+                packageName = com.focusguard.app.domain.monitor.LiveMonitorBridge.state.value.activeDistractionPackage
+            )
             val sentViaA11y = FocusAccessibilityService.sendUserHome()
             if (!sentViaA11y) {
                 val homeIntent = Intent(Intent.ACTION_MAIN).apply {
@@ -277,7 +278,7 @@ class OverlayManager(private val context: Context) {
                 dismissInternal()
                 dismissTintInternal()
                 dismissVeilInternal()
-            }, 300L)
+            }, 350L)
         }
     }
 
@@ -510,6 +511,8 @@ class OverlayManager(private val context: Context) {
         isDistractionScoped: Boolean = true,
         countdownSeconds: Int = 10,
         flashRecallSnippet: String? = null,
+        habitSwapTitle: String? = null,
+        onHabitSwap: (() -> Unit)? = null,
         onFlashRecallReviewed: (() -> Unit)? = null,
         onExitAction: ((ExitActionMode) -> Unit)? = null,
         onSnooze: () -> Unit = {},
@@ -524,6 +527,15 @@ class OverlayManager(private val context: Context) {
 
             val root = createBackdropRoot(backdropStyle)
             val card = createGlassModalCard()
+
+            // Crisp top handle pill
+            card.addView(View(context).apply {
+                background = roundedBg(Color.parseColor("#38FFFFFF"), dp(4).toFloat())
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    bottomMargin = dp(10)
+                }
+            })
 
             // Top compact pill badge
             card.addView(
@@ -554,7 +566,7 @@ class OverlayManager(private val context: Context) {
             // Live Breathing & Countdown Ring
             val safeCountdown = countdownSeconds.coerceIn(3, 30)
             val ringView = BreathingCountdownRingView(context).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(118), dp(118)).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(116), dp(116)).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
                 }
             }
@@ -567,9 +579,9 @@ class OverlayManager(private val context: Context) {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 gravity = Gravity.CENTER
             })
-            card.addView(spacer(dp(14)))
+            card.addView(spacer(dp(12)))
 
-            // Clean Borderless Tonal Context Strip (Reminder + Pinned Note)
+            // Clean Borderless Tonal Context Strip (Reminder + Pinned Note + Habit Swap)
             val contextBox = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -588,6 +600,51 @@ class OverlayManager(private val context: Context) {
                     pinnedNoteBody.takeIf { it.isNotBlank() }?.take(88)
                 )
             )
+
+            // Habit-Swap Loop Breaking ("Replace, Don't Just Block")
+            if (!habitSwapTitle.isNullOrBlank()) {
+                contextBox.addView(hairlineDivider())
+                val swapRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(4), 0, 0)
+                }
+                val swapCol = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                swapCol.addView(TextView(context).apply {
+                    text = "2-MIN HABIT SWAP"
+                    setTextColor(Color.parseColor(OverlayThemeTokens.BREATHING_RING_HEX))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    letterSpacing = 0.08f
+                })
+                swapCol.addView(TextView(context).apply {
+                    text = habitSwapTitle
+                    setTextColor(Color.parseColor(OverlayThemeTokens.TEXT_PRIMARY_HEX))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                swapRow.addView(swapCol)
+                swapRow.addView(spacerW(dp(8)))
+                swapRow.addView(TextView(context).apply {
+                    text = "Swap"
+                    setTextColor(Color.parseColor(OverlayThemeTokens.PRIMARY_BUTTON_TEXT_HEX))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(12), dp(7), dp(12), dp(7))
+                    background = roundedBg(Color.parseColor(OverlayThemeTokens.PRIMARY_BUTTON_HEX), dp(10).toFloat())
+                    setOnClickListener {
+                        it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                        onHabitSwap?.invoke()
+                        onExitAction?.invoke(ExitActionMode.STUDY_NOW)
+                        forceExitToFocusGuard(destination = "focus", autoStartPomodoro = false)
+                    }
+                })
+                contextBox.addView(swapRow)
+            }
 
             // Optional Quick Note Flash-Recall snippet with 1-tap "Reviewed ✓"
             if (!flashRecallSnippet.isNullOrBlank()) {
@@ -1523,8 +1580,11 @@ class OverlayManager(private val context: Context) {
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
         background = roundedBg(Color.parseColor(OverlayThemeTokens.PRIMARY_BUTTON_HEX), dp(16).toFloat())
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50))
-        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+        setOnClickListener {
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            onClick()
+        }
     }
 
     private fun secondaryTonalButton(label: String, onClick: () -> Unit): TextView = TextView(context).apply {
@@ -1540,7 +1600,10 @@ class OverlayManager(private val context: Context) {
             1
         )
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
-        setOnClickListener { onClick() }
+        setOnClickListener {
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            onClick()
+        }
     }
 
     private fun roundedBg(fillColor: Int, radius: Float, strokeColor: Int = 0, strokeWidth: Int = 0): GradientDrawable =
@@ -1628,11 +1691,28 @@ class OverlayManager(private val context: Context) {
         }
     }
 
+    fun dismissSafeVolumePill() {
+        mainHandler.post {
+            if (!isDistractionOverlayShowing) {
+                dismissInternal()
+            }
+        }
+    }
+
     private fun addViewSafely(view: View, params: WindowManager.LayoutParams) {
         if (!canDraw()) return
         runCatching {
+            view.alpha = 0f
+            view.scaleX = 0.96f
+            view.scaleY = 0.96f
             windowManager.addView(view, params)
             currentView = view
+            view.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(200L)
+                .start()
         }
     }
 

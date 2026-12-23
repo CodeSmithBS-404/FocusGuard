@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -66,7 +67,10 @@ import com.focusguard.app.data.local.entity.StudyNoteEntity
 import java.util.UUID
 
 @Composable
-fun NotesScreen(container: AppContainer) {
+fun NotesScreen(
+    container: AppContainer,
+    onOpenAiPlanner: () -> Unit = {}
+) {
     val viewModel: NotesViewModel = viewModel(
         factory = NotesViewModel.factory(container.studyNoteRepository)
     )
@@ -98,11 +102,25 @@ fun NotesScreen(container: AppContainer) {
                 .padding(horizontal = 20.dp)
         ) {
             Spacer(Modifier.height(14.dp))
-            Text(
-                text = "Study Notes",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Study Notes",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onOpenAiPlanner) {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Rounded.AutoAwesome,
+                        contentDescription = "AI Focus Planner",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
             Text(
                 text = "Pin one note to show inside scroll interventions.",
                 style = MaterialTheme.typography.bodyMedium,

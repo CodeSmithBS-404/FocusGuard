@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,6 +50,7 @@ fun FocusGuardNavHost(
         currentRoute != NavRoute.Settings.route
 
     val startDestination = if (onboardingCompleted) NavRoute.Home.route else NavRoute.Onboarding.route
+    var showAiPlanner by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
     LaunchedEffect(pendingDestination, onboardingCompleted) {
         if (!pendingDestination.isNullOrBlank() && onboardingCompleted) {
@@ -58,7 +60,7 @@ fun FocusGuardNavHost(
                 container.pomodoroTimerManager.startOrResume()
             }
             val target = when (dest) {
-                "study", "study_start" -> NavRoute.Study.route
+                "study", "study_start", "focus" -> NavRoute.Study.route
                 "notes" -> NavRoute.Notes.route
                 "guard" -> NavRoute.Guard.route
                 "insights", "insights_today" -> NavRoute.Insights.route
@@ -165,12 +167,17 @@ fun FocusGuardNavHost(
                             launchSingleTop = true
                             restoreState = true
                         }
-                    }
+                    },
+                    onOpenAiPlanner = { showAiPlanner = true }
                 )
             }
 
-            composable(NavRoute.Study.route) { StudyScreen(container = container) }
-            composable(NavRoute.Notes.route) { NotesScreen(container = container) }
+            composable(NavRoute.Study.route) {
+                StudyScreen(container = container, onOpenAiPlanner = { showAiPlanner = true })
+            }
+            composable(NavRoute.Notes.route) {
+                NotesScreen(container = container, onOpenAiPlanner = { showAiPlanner = true })
+            }
 
             composable(NavRoute.Guard.route) {
                 GuardScreen(
@@ -190,5 +197,25 @@ fun FocusGuardNavHost(
                 )
             }
         }
+    }
+
+    if (showAiPlanner) {
+        com.focusguard.app.ui.ai.AiPlannerSheet(
+            container = container,
+            onDismiss = { showAiPlanner = false },
+            onNavigateToDestination = { tab ->
+                val target = when (tab) {
+                    "notes" -> NavRoute.Notes.route
+                    "guard" -> NavRoute.Guard.route
+                    "insights" -> NavRoute.Insights.route
+                    else -> NavRoute.Study.route
+                }
+                navController.navigate(target) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+        )
     }
 }

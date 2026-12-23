@@ -6,6 +6,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [4.0.0] - 2026-12-23
+
+### Added
+- **On-Device Neural Adaptive Engine (`NeuralAdaptiveEngine`, <50 KB, 100% Local):**
+  - Pure-Kotlin 2-layer feed-forward network (11 normalized input features → 12 ReLU hidden neurons → 5 sigmoid output heads) trained online with bounded SGD + L2 regularization and strict NaN/explosion clamping.
+  - Predicts **Live Relapse Risk (0–100%)** (proactively raising speed-bump pause from 3s → 7s at ≥75% risk), runs a contextual bandit across 4 intervention strategies (*Breathing Pause*, *Habit-Swap Prompt*, *Pinned Note Recall*, *Quick Auto-Exit*), and exposes a dynamic **Smart Tapering Multiplier**.
+  - Added transparent **Neural Brain** card in **Guard** and **Reset Neural Weights** button in **Settings**.
+- **Upgraded Recovery Engine (Habit-Swap & Anchor Gate):**
+  - Over-app intervention pop-ups now display your top uncompleted **2-Minute Starter Habit** with a 1-tap **Swap** button directly to Focus.
+  - Added **Habit-to-Unlock (Morning Anchor Gate)** toggle locking tracked distraction apps until your Anchor Habit is checked off.
+- **New "Focus" Tab (`Habits` | `Pomodoro` | `Goals & Tasks`):**
+  - Evolved the **Study** bottom tab into **Focus** with a **4-Step Guided Habit Wizard**, **66-Day Habit Formation Strength (%)**, 7-day interactive dot strip, weekly-freeze-protected streak, **2-Min Starter** vs **Full Done** completion, time-of-day stacks (*Morning*, *Study/Work*, *Evening*, *Anytime*), and structured **Goals & Milestones**.
+- **AI Planner Chatbot + 1-Tap Direct Transfer Cards (`AiPlannerSheet`):**
+  - Subtle sparkle button in **Home**, **Focus**, and **Notes** headers opening a hybrid AI Planner:
+    - **Offline Smart Mode (Default, Zero Internet):** Parses natural study/habit/note/goal prompts offline in Airplane Mode.
+    - **Optional Gemini REST Mode (BYO Free-Tier Key):** Lightweight `HttpURLConnection` client (`X-goog-api-key` header) with Android Keystore **AES-256-GCM** encrypted key vault, model presets (`gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-3.5-flash-lite`), custom model field, and opt-in context toggle (OFF by default).
+  - Generates typed **Transfer Cards** (`NOTE`, `GOAL`, `HABIT`, `TASK`) with 1-tap **Transfer**, **Save & Pin**, **Transfer All (N)**, and **Transferred ✓ · View**.
+- **Upgraded 4-Track Offline Soundscape Player:**
+  - Zero-asset synthesized **Warm Brown**, **Gentle Rain**, **Soft Pink**, and **Deep Study Hum** with animated equalizer bars and a live safe-volume slider (capped ≤50%).
+- **Room Database v8 (`MIGRATION_7_8`):** Safe in-place migration adding `habits`, `habit_logs`, `goals`, `goal_milestones`, `neural_feedback`, and `ai_chat_messages`.
+- **Unit Tests:** Added `ForegroundAppCoordinatorTest`, `VolumeGuardPolicyTest`, `NeuralAdaptiveEngineTest`, and `HabitAndAiPlannerTest`.
+
+### Fixed
+- **Over-App Exit Loop Eliminated:** Added synchronized `ForegroundAppCoordinator` with a 4-second exit grace window, 1.5s overlay trigger debounce, genuine away confirmation before Bounce-Back Re-Entry cooldown, single-execution exit pipeline, Accessibility/polling arbitration, and PiP non-fullscreen safety.
+- **"Safe Ear Cap · 60% Max" Loop & Disconnected-Headphone Bug Eliminated:** Added `VolumeGuardPolicy` + strict live media routing check (`getAudioDevicesForAttributes` on API 33+), `ACTION_AUDIO_BECOMING_NOISY` / `ACTION_HEADSET_PLUG` / `BluetoothA2dp` disconnect receivers, `600ms` self-clamp suppression, `flags = 0` on background clamps, and 5-second toast rate limiter with active Toast cancellation.
+- **Guard UI Polish:** Added sleek `CompactSwitch` (`Auto Force-Exit` toggle cleanly aligned), flush `SegmentedPillBar` for *Pine / Soft Dim / Amber*, slim circular-thumb `SlimPercentSlider` with live `%` pill, tactile overlay haptics + fade/scale enter animations + top handle pill, and switched to `Icons.AutoMirrored.Rounded.VolumeDown`/`VolumeOff`.
+
+---
+
 ## [3.5.0] - 2026-12-22
 
 ### Added

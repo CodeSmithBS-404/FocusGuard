@@ -48,9 +48,15 @@ import kotlinx.coroutines.launch
         ScheduledRoutineEntity::class,
         CachedDailyUsageEntity::class,
         AppRecoveryPlanEntity::class,
-        CravingTriggerEntity::class
+        CravingTriggerEntity::class,
+        com.focusguard.app.data.local.entity.HabitEntity::class,
+        com.focusguard.app.data.local.entity.HabitLogEntity::class,
+        com.focusguard.app.data.local.entity.GoalEntity::class,
+        com.focusguard.app.data.local.entity.GoalMilestoneEntity::class,
+        com.focusguard.app.data.local.entity.NeuralFeedbackEntity::class,
+        com.focusguard.app.data.local.entity.AiChatMessageEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -67,6 +73,10 @@ abstract class FocusGuardDatabase : RoomDatabase() {
     abstract fun cachedDailyUsageDao(): CachedDailyUsageDao
     abstract fun appRecoveryPlanDao(): AppRecoveryPlanDao
     abstract fun cravingTriggerDao(): CravingTriggerDao
+    abstract fun habitDao(): com.focusguard.app.data.local.dao.HabitDao
+    abstract fun goalDao(): com.focusguard.app.data.local.dao.GoalDao
+    abstract fun neuralFeedbackDao(): com.focusguard.app.data.local.dao.NeuralFeedbackDao
+    abstract fun aiChatDao(): com.focusguard.app.data.local.dao.AiChatDao
 
     companion object {
         private const val DB_NAME = "focusguard.db"
@@ -233,6 +243,98 @@ abstract class FocusGuardDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `habits` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `identityStatement` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `iconKey` TEXT NOT NULL,
+                        `twoMinStarter` TEXT NOT NULL,
+                        `cueStatement` TEXT NOT NULL,
+                        `timeOfDay` TEXT NOT NULL,
+                        `reminderHour` INTEGER,
+                        `reminderMinute` INTEGER,
+                        `frequencyType` TEXT NOT NULL,
+                        `daysMask` INTEGER NOT NULL,
+                        `targetPerWeek` INTEGER NOT NULL,
+                        `isAnchorGate` INTEGER NOT NULL,
+                        `currentStreak` INTEGER NOT NULL,
+                        `longestStreak` INTEGER NOT NULL,
+                        `formationWeightedCount` REAL NOT NULL,
+                        `isArchived` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `habit_logs` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `habitId` INTEGER NOT NULL,
+                        `dateKey` TEXT NOT NULL,
+                        `completionType` TEXT NOT NULL,
+                        `completedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `goals` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `targetDateKey` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `linkedHabitId` INTEGER,
+                        `isCompleted` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `goal_milestones` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `goalId` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `isDone` INTEGER NOT NULL,
+                        `orderIndex` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `neural_feedback` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `packageName` TEXT NOT NULL,
+                        `strategyName` TEXT NOT NULL,
+                        `outcomePositive` INTEGER NOT NULL,
+                        `cueLabel` TEXT NOT NULL,
+                        `hourOfDay` INTEGER NOT NULL,
+                        `predictedRiskPercent` INTEGER NOT NULL,
+                        `timestampMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_chat_messages` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `role` TEXT NOT NULL,
+                        `text` TEXT NOT NULL,
+                        `actionsJson` TEXT NOT NULL,
+                        `transferredIdsCsv` TEXT NOT NULL,
+                        `timestampMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: FocusGuardDatabase? = null
 
@@ -243,7 +345,15 @@ abstract class FocusGuardDatabase : RoomDatabase() {
                     FocusGuardDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
+                    )
                     .addCallback(SeedCallback())
                     .build()
                     .also { INSTANCE = it }

@@ -33,8 +33,8 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.VolumeDown
-import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -162,6 +162,69 @@ fun GuardScreen(
             )
         }
 
+        // Transparent On-Device Neural Brain Card
+        item(key = "neural_brain_card") {
+            val nowHour = java.time.LocalTime.now().hour
+            val pred = remember(uiState.syncedEventCount, settings.neuralWeightsJson, nowHour) {
+                container.neuralEngine.predict(
+                    com.focusguard.app.domain.neural.NeuralFeatures(
+                        hourOfDay = nowHour,
+                        historicalRelapseRateAtHour = container.neuralEngine.getHistoricalRelapseRate(nowHour),
+                        fatigueOrBedtimeProximity = if (nowHour >= 22 || nowHour <= 5) 0.7f else 0.15f
+                    )
+                )
+            }
+            val (bestStrategy, bestPct) = remember(settings.neuralWeightsJson) {
+                container.neuralEngine.getMostEffectiveStrategy()
+            }
+            val riskHours = remember(settings.neuralWeightsJson) {
+                container.neuralEngine.getHighRiskHours(2)
+            }
+            val riskColor = when (pred.riskLabel) {
+                "High" -> MaterialTheme.colorScheme.error
+                "Moderate" -> MaterialTheme.colorScheme.tertiary
+                else -> MaterialTheme.colorScheme.primary
+            }
+            TonalCard(cornerRadius = 22.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Neural Brain (100% On-Device)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(riskColor.copy(alpha = 0.18f))
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            "${pred.riskLabel} · ${pred.relapseRiskPercent}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = riskColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Samples: ${pred.trainingSamples} · Best: ${bestStrategy.shortLabel} ($bestPct%) · Pause: ${pred.recommendedPauseSeconds}s",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (riskHours.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Learned peak-risk hours: ${riskHours.joinToString(", ") { h -> "%02d:00".format(h) }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+            }
+        }
+
         // Bold Extreme Mode Control Deck
         item {
             ExtremeModeSection(
@@ -239,35 +302,30 @@ fun GuardScreen(
                 Spacer(Modifier.height(10.dp))
                 HealthToggleRow(Icons.Rounded.Timer, "60/60 Ear Rule Guard", "Rest break after 60m continuous", settings.earGuardEnabled, viewModel::setEarGuardEnabled)
                 Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.VolumeDown, "Auto-Safe Volume Limiter", "Headphone cap: ${settings.safeVolumeCapPercent}%", settings.autoSafeVolumeEnabled, viewModel::setAutoSafeVolumeEnabled)
-                Slider(
-                    value = settings.safeVolumeCapPercent.toFloat(),
-                    onValueChange = { viewModel.setSafeVolumeCapPercent((it / 5).toInt() * 5) },
-                    valueRange = 40f..85f,
-                    track = { sliderState ->
-                        SliderDefaults.Track(
-                            sliderState = sliderState,
-                            drawStopIndicator = {},
-                            thumbTrackGapSize = 0.dp
-                        )
-                    }
+                HealthToggleRow(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.VolumeDown, "Auto-Safe Volume Limiter", "Headphone cap: ${settings.safeVolumeCapPercent}%", settings.autoSafeVolumeEnabled, viewModel::setAutoSafeVolumeEnabled)
+                Spacer(Modifier.height(2.dp))
+                com.focusguard.app.ui.components.SlimPercentSlider(
+                    valuePercent = settings.safeVolumeCapPercent,
+                    range = 40f..85f,
+                    onValueChangePercent = viewModel::setSafeVolumeCapPercent
                 )
+                Spacer(Modifier.height(4.dp))
                 HealthToggleRow(Icons.Rounded.Lock, "Strict Volume Lock", "Blocks Volume-Up key above cap (requires Accessibility)", settings.strictVolumeLockEnabled, viewModel::setStrictVolumeLockEnabled)
                 Spacer(Modifier.height(6.dp))
                 HealthToggleRow(Icons.Rounded.Speaker, "Apply Cap to Built-in Speaker", "Default off — headphones & earbuds only", settings.applyCapToSpeaker, viewModel::setApplyCapToSpeaker)
                 Spacer(Modifier.height(6.dp))
                 HealthToggleRow(Icons.Rounded.WarningAmber, "Extreme Ear Guard", "Warn instantly at ≥80%", settings.extremeEarGuardEnabled, viewModel::setExtremeEarGuardEnabled)
                 Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.VolumeOff, "Force 10-Min Ear Rest Cutoff", "Audio Kill Switch on overuse", settings.forceEarRestCooldownEnabled, viewModel::setForceEarRestCooldownEnabled)
-                Spacer(Modifier.height(8.dp))
+                HealthToggleRow(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.VolumeOff, "Force 10-Min Ear Rest Cutoff", "Audio Kill Switch on overuse", settings.forceEarRestCooldownEnabled, viewModel::setForceEarRestCooldownEnabled)
+                Spacer(Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = { PermissionHelper.launchSafely(context, PermissionHelper.bluetoothSettingsIntent()) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Bluetooth Settings")
+                    Spacer(Modifier.width(8.dp))
+                    Text("Bluetooth Settings", maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -283,50 +341,13 @@ fun GuardScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    com.focusguard.app.core.prefs.OverlayBackdropStyle.entries.forEach { style ->
-                        val selected = settings.overlayBackdropStyle == style
-                        val shortLabel = when (style) {
-                            com.focusguard.app.core.prefs.OverlayBackdropStyle.FROSTED_PINE -> "Pine"
-                            com.focusguard.app.core.prefs.OverlayBackdropStyle.SOFT_DARK_DIM -> "Soft Dim"
-                            com.focusguard.app.core.prefs.OverlayBackdropStyle.WARM_AMBER -> "Amber"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (selected) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerLow
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .clickable { viewModel.setOverlayBackdropStyle(style) }
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = shortLabel,
-                                maxLines = 1,
-                                softWrap = false,
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                ),
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
+                val backdropEntries = com.focusguard.app.core.prefs.OverlayBackdropStyle.entries
+                com.focusguard.app.ui.components.SegmentedPillBar(
+                    labels = listOf("Pine", "Soft Dim", "Amber"),
+                    selectedIndex = backdropEntries.indexOf(settings.overlayBackdropStyle).coerceAtLeast(0),
+                    onSelect = { idx -> viewModel.setOverlayBackdropStyle(backdropEntries[idx]) }
+                )
+                Spacer(Modifier.height(10.dp))
                 HealthToggleRow(
                     icon = Icons.Rounded.TouchApp,
                     title = "Auto Force-Exit (Strict Normal)",
@@ -542,10 +563,11 @@ private fun HealthToggleRow(
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Spacer(Modifier.width(8.dp))
+        com.focusguard.app.ui.components.CompactSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

@@ -6,6 +6,7 @@ import com.focusguard.app.data.local.dao.UsageLogDao
 import com.focusguard.app.data.local.entity.UsageLogEntity
 import com.focusguard.app.data.local.entity.UsageLogType
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -31,6 +32,9 @@ class UsageLogRepository(private val dao: UsageLogDao) {
 
     suspend fun getTodayAppDistractionSeconds(packageName: String): Long =
         dao.getTodayAppDistractionSeconds(todayKey(), packageName)
+
+    suspend fun getTodayStudySeconds(): Long =
+        dao.observeTotalSecondsForDate(todayKey(), UsageLogType.STUDY).first()
 
     suspend fun recordUsage(
         packageName: String,

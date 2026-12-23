@@ -31,10 +31,12 @@ enum class SmartModePreset {
     SLEEP_SHIELD
 }
 
-enum class SoundscapeMode {
-    OFF,
-    BROWN_NOISE,
-    GENTLE_RAIN
+enum class SoundscapeMode(val label: String) {
+    OFF("Off"),
+    BROWN_NOISE("Warm Brown"),
+    GENTLE_RAIN("Gentle Rain"),
+    PINK_NOISE("Soft Pink"),
+    DEEP_HUM("Study Hum")
 }
 
 enum class OverlayBackdropStyle(val label: String) {
@@ -132,6 +134,12 @@ data class GuardSettings(
     val dailyOpenTrafficCapEnabled: Boolean = true,
     val dopamineVeilEnabled: Boolean = true,
     val intentionTriggerCheckEnabled: Boolean = true,
+    // On-Device Neural Engine, Habit Anchor Gate, AI Planner & Soundscape Volume
+    val neuralWeightsJson: String = "",
+    val habitAnchorGateEnabled: Boolean = false,
+    val aiGeminiModel: String = "gemini-3.8-flash",
+    val aiShareFocusContext: Boolean = false,
+    val soundscapeVolumePercent: Int = 40,
     // Daily Study Goal & Weekly Streak Freeze
     val dailyStudyGoalMinutes: Int = 60,
     val streakFreezeUsedWeekKey: String = "",
@@ -216,6 +224,12 @@ class UserPreferencesRepository(private val context: Context) {
         val DAILY_OPEN_TRAFFIC_CAP_ENABLED = booleanPreferencesKey("daily_open_traffic_cap_enabled")
         val DOPAMINE_VEIL_ENABLED = booleanPreferencesKey("dopamine_veil_enabled")
         val INTENTION_TRIGGER_CHECK_ENABLED = booleanPreferencesKey("intention_trigger_check_enabled")
+
+        val NEURAL_WEIGHTS_JSON = stringPreferencesKey("neural_weights_json")
+        val HABIT_ANCHOR_GATE_ENABLED = booleanPreferencesKey("habit_anchor_gate_enabled")
+        val AI_GEMINI_MODEL = stringPreferencesKey("ai_gemini_model")
+        val AI_SHARE_FOCUS_CONTEXT = booleanPreferencesKey("ai_share_focus_context")
+        val SOUNDSCAPE_VOLUME_PERCENT = intPreferencesKey("soundscape_volume_percent")
 
         val DAILY_STUDY_GOAL_MIN = intPreferencesKey("daily_study_goal_min")
         val STREAK_FREEZE_WEEK_KEY = stringPreferencesKey("streak_freeze_week_key")
@@ -331,6 +345,12 @@ class UserPreferencesRepository(private val context: Context) {
             dailyOpenTrafficCapEnabled = prefs[Keys.DAILY_OPEN_TRAFFIC_CAP_ENABLED] ?: true,
             dopamineVeilEnabled = prefs[Keys.DOPAMINE_VEIL_ENABLED] ?: true,
             intentionTriggerCheckEnabled = prefs[Keys.INTENTION_TRIGGER_CHECK_ENABLED] ?: true,
+
+            neuralWeightsJson = prefs[Keys.NEURAL_WEIGHTS_JSON] ?: "",
+            habitAnchorGateEnabled = prefs[Keys.HABIT_ANCHOR_GATE_ENABLED] ?: false,
+            aiGeminiModel = prefs[Keys.AI_GEMINI_MODEL]?.takeIf { it.isNotBlank() } ?: "gemini-3.8-flash",
+            aiShareFocusContext = prefs[Keys.AI_SHARE_FOCUS_CONTEXT] ?: false,
+            soundscapeVolumePercent = (prefs[Keys.SOUNDSCAPE_VOLUME_PERCENT] ?: 40).coerceIn(5, 50),
 
             dailyStudyGoalMinutes = (prefs[Keys.DAILY_STUDY_GOAL_MIN] ?: 60).coerceIn(15, 480),
             streakFreezeUsedWeekKey = prefs[Keys.STREAK_FREEZE_WEEK_KEY] ?: "",
@@ -599,6 +619,28 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setIntentionTriggerCheckEnabled(enabled: Boolean) {
         context.focusGuardDataStore.edit { it[Keys.INTENTION_TRIGGER_CHECK_ENABLED] = enabled }
+    }
+
+    suspend fun setNeuralWeightsJson(json: String) {
+        context.focusGuardDataStore.edit { it[Keys.NEURAL_WEIGHTS_JSON] = json }
+    }
+
+    suspend fun setHabitAnchorGateEnabled(enabled: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.HABIT_ANCHOR_GATE_ENABLED] = enabled }
+    }
+
+    suspend fun setAiGeminiModel(model: String) {
+        context.focusGuardDataStore.edit {
+            it[Keys.AI_GEMINI_MODEL] = model.trim().ifBlank { "gemini-3.8-flash" }
+        }
+    }
+
+    suspend fun setAiShareFocusContext(share: Boolean) {
+        context.focusGuardDataStore.edit { it[Keys.AI_SHARE_FOCUS_CONTEXT] = share }
+    }
+
+    suspend fun setSoundscapeVolumePercent(percent: Int) {
+        context.focusGuardDataStore.edit { it[Keys.SOUNDSCAPE_VOLUME_PERCENT] = percent.coerceIn(5, 50) }
     }
 
     suspend fun setActiveSmartMode(mode: SmartModePreset) {

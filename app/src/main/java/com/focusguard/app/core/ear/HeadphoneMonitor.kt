@@ -116,7 +116,9 @@ class HeadphoneMonitor(private val context: Context) {
 
     private val volumeObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
-            handleRealtimeVolumeEvent()
+            // Observer strictly refreshes passive UI state — NEVER clamps or fires toasts in a loop
+            if (volumeGuardPolicy.shouldIgnoreVolumeCallback(SystemClock.elapsedRealtime())) return
+            refreshState(enforceVolumeRules = false, allowToast = false)
         }
     }
 
@@ -125,21 +127,21 @@ class HeadphoneMonitor(private val context: Context) {
             when (intent?.action) {
                 ACTION_VOLUME_CHANGED -> {
                     val stream = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
-                    if (stream == AudioManager.STREAM_MUSIC || stream == -1) {
-                        handleRealtimeVolumeEvent()
-                    }
+                    // Strictly ignore ring, notification, alarm, system, and unknown (-1) streams
+                    if (stream != AudioManager.STREAM_MUSIC) return
+                    handleManualMusicVolumeEvent()
                 }
                 AudioManager.ACTION_AUDIO_BECOMING_NOISY -> handleHeadphoneDisconnected()
                 Intent.ACTION_HEADSET_PLUG -> {
                     val state = intent.getIntExtra("state", -1)
-                    if (state == 0) handleHeadphoneDisconnected() else refreshState(enforceVolumeRules = true)
+                    if (state == 0) handleHeadphoneDisconnected() else refreshState(enforceVolumeRules = false, allowToast = false)
                 }
                 BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
                     val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
                     if (state == BluetoothProfile.STATE_DISCONNECTED || state == BluetoothProfile.STATE_DISCONNECTING) {
                         if (!isHeadphoneAudioRoutedNow()) handleHeadphoneDisconnected()
                     } else if (state == BluetoothProfile.STATE_CONNECTED) {
-                        refreshState(enforceVolumeRules = true)
+                        refreshState(enforceVolumeRules = false, allowToast = false)
                     }
                 }
             }
@@ -152,29 +154,20 @@ class HeadphoneMonitor(private val context: Context) {
         volumeGuardPolicy.resetDisconnectState()
         cancelActiveToast()
         onHeadphonesDisconnected?.invoke()
-        refreshState(enforceVolumeRules = false)
+        refreshState(enforceVolumeRules = false, allowToast = false)
     }
 
-    private fun handleRealtimeVolumeEvent() {
+    private fun handleManualMusicVolumeEvent() {
         val elapsed = SystemClock.elapsedRealtime()
         if (volumeGuardPolicy.shouldIgnoreVolumeCallback(elapsed)) {
             return
         }
-        // Only enforce if headphones are genuinely routed right now (or user opted into speaker cap)
         val routed = isHeadphoneAudioRoutedNow()
         if (!routed && !applyCapToSpeaker && !killSwitchActive) {
-            refreshState(enforceVolumeRules = false)
+            refreshState(enforceVolumeRules = false, allowToast = false)
             return
         }
-        refreshState(enforceVolumeRules = true)
-        delayedRecheckRunnable?.let { mainHandler.removeCallbacks(it) }
-        val r = Runnable {
-            if (!volumeGuardPolicy.shouldIgnoreVolumeCallback(SystemClock.elapsedRealtime())) {
-                refreshState(enforceVolumeRules = true)
-            }
-        }
-        delayedRecheckRunnable = r
-        mainHandler.postDelayed(r, 250L)
+        refreshState(enforceVolumeRules = true, allowToast = true)
     }
 
     fun start() {
@@ -325,11 +318,12 @@ class HeadphoneMonitor(private val context: Context) {
             activeMediaDeviceTypes = activeMediaTypes,
             allOutputDeviceTypes = outputs.map { it.type },
             headphoneTypeSet = headphoneTypesSet(),
-            speakerType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            speakerType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+            earpieceType = AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
         )
     }
 
-    fun refreshState(enforceVolumeRules: Boolean = false): AudioHealthSnapshot {
+    fun refreshState(enforceVolumeRules: Boolean = false, allowToast: Boolean = false): AudioHealthSnapshot {
         val callActive = isCallOrVoiceActiveNow()
         val outputs = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
             .getOrDefault(emptyArray())
@@ -357,15 +351,16 @@ class HeadphoneMonitor(private val context: Context) {
             } else if (curVol > 0) {
                 clampStreamMusicTo(0, showUi = false)
                 pct = 0
-                showRateLimitedToast("Extreme Audio Lock active — media muted")
+                if (allowToast) showRateLimitedToast("Extreme Audio Lock active — media muted")
             }
         } else if (enforceVolumeRules &&
+            connected &&
             !volumeGuardPolicy.shouldIgnoreVolumeCallback(SystemClock.elapsedRealtime()) &&
             VolumeCeilingMath.shouldClamp(
                 currentVolumeIndex = curVol,
                 maxStreamVolume = maxVol,
                 capPercent = currentCapPercent,
-                isHeadphonesConnected = connected,
+                isHeadphonesConnected = true,
                 applyCapToSpeaker = applyCapToSpeaker,
                 autoSafeVolumeEnabled = autoSafeVolumeEnabled,
                 isCallActive = false
@@ -373,10 +368,10 @@ class HeadphoneMonitor(private val context: Context) {
         ) {
             val targetVol = VolumeCeilingMath.maxAllowedIndex(maxVol, currentCapPercent)
             if (curVol > targetVol) {
-                // flags = 0 strictly prevents Android volume HUD from re-triggering observers in a loop
+                // flags = 0 + 1000ms suppression strictly prevents self-triggering loops
                 clampStreamMusicTo(targetVol, showUi = false)
                 pct = ((targetVol.toFloat() / maxVol.toFloat()) * 100f).toInt().coerceIn(0, 100)
-                showRateLimitedToast("Safe Ear Cap · $currentCapPercent% Max")
+                if (allowToast) showRateLimitedToast("Safe Ear Cap · $currentCapPercent% Max")
             }
         }
 
@@ -553,13 +548,8 @@ class HeadphoneMonitor(private val context: Context) {
             AudioDeviceInfo.TYPE_WIRED_HEADSET,
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
             AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_DEVICE,
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            set.add(AudioDeviceInfo.TYPE_HEARING_AID)
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             set.add(AudioDeviceInfo.TYPE_BLE_HEADSET)
         }
@@ -571,13 +561,10 @@ class HeadphoneMonitor(private val context: Context) {
     private fun labelForType(type: Int): String = when (type) {
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired Headphones"
-        AudioDeviceInfo.TYPE_USB_HEADSET,
-        AudioDeviceInfo.TYPE_USB_DEVICE -> "USB Headset"
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth Audio"
+        AudioDeviceInfo.TYPE_USB_HEADSET -> "USB Headset"
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth Audio"
         else -> when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && type == AudioDeviceInfo.TYPE_BLE_HEADSET -> "BLE Headset"
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && type == AudioDeviceInfo.TYPE_HEARING_AID -> "Hearing Aid"
             else -> "Headphones"
         }
     }

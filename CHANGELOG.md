@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [4.1.0] - 2026-12-23
+
+### Changed
+- **Simplified 4-Tab Navigation (`Home · Focus · Guard · Activity`):**
+  - **Home:** Streamlined into a calm **3-card Daily Cockpit** (*Today Overview*, *Quick Focus* with `25m`/`50m` buttons + compact **Pause Guard (30m)** toggle, and *Up Next* combining your Pinned Note + next tasks). Removed `"events synced"` dev text and excess card clutter.
+  - **Focus:** Reordered into **`Timer` | `Habits` | `Notes & Goals`** — Pomodoro + Desk Clock + 4-track Soundscape + quick *Urge Reset* & *20-20-20 Rest* actions live in `Timer`, Habits in `Habits`, and full Pinned Notes CRUD + Goals & Tasks in `Notes & Goals`.
+  - **Guard:** Added top-level **Pause All Pop-Ups** switch (2h mute) and grouped controls into **4 neat collapsible cards** (*Tracked Apps & Limits*, *Adaptive Detox & Schedules*, *Ear Health (60/60)* auto-expanding only when headphones connect, and *Extreme Mode & Focus Pass* with quick 15m Study Pass).
+  - **Activity:** Renamed *Insights* header to *Activity* with a calm `"Screen time & daily patterns"` subtitle.
+- **Redesigned Compact Over-App Pop-Up Sheet:** Shows at most **ONE** concise context line (Pinned Note if set, else next task/habit), primary **Close & Study** button, and compact secondary row (**Just Close** | **+10m More** or **+15m Study Pass**).
+- **Calm Default Limits:** Soft Reminder `20m` · Pop-Up Limit `30m` · Daily Cap `90m` · Cooldown `5m` · Min Gap Between Pop-Ups `15m`; Bedtime Wind-Down, Auto-Safe Volume Limiter, Pre-Open Speed Bump, and Dim Veil now default to **OFF**.
+
+### Fixed
+- **Killed Looping `"Safe Ear Cap · 60% Max"` Toast:** Strictly filtered `VOLUME_CHANGED_ACTION` to `AudioManager.STREAM_MUSIC` (dropping `-1` and non-music streams), removed generic `TYPE_USB_DEVICE` from headphone routing, rejected `TYPE_BUILTIN_EARPIECE`/`TYPE_BUILTIN_SPEAKER`, kept `ContentObserver` strictly passive (zero background toasts), raised self-clamp suppression to `1,000ms`, and enforced a **60-second** toast cooldown.
+- **Stopped Automatic Screen Brightness Dimming:** Disabled the passive low-stimulation dimming veil, enforced `WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE` on every overlay window, and switched overlay cleanup to synchronous `removeViewImmediate()`.
+- **Stopped Double Alerts & Contradictory Headers:** Each trigger now fires **one** clean signal (overlay if permitted, otherwise notification — never both), enforced `minPopupGapMinutes` + full snooze/study-pass suppression in `SessionTracker`, and dynamically matched overlay badges (`BEDTIME WIND-DOWN` with **Pause Bedtime Tonight**, `STUDY LOCK`, `HABIT GATE`, `EXTREME LOCK`, or `30M ON YOUTUBE`).
+- **Fixed `0/100` Health Scores & Inflated Opens:** Wired `HealthScoreCalculator` (smooth floor `15`, Ear Health defaults to `100` inside safe limits) into `HomeViewModel`, and hardened `TodayActivityAggregator` to deduplicate overlapping delta scans and ignore transient overlay/own-package bounces.
+- **Unit Tests:** Updated `VolumeGuardPolicyTest` and added `HealthAndPopupRulesTest`.
+
+---
+
 ## [4.0.0] - 2026-12-23
 
 ### Added

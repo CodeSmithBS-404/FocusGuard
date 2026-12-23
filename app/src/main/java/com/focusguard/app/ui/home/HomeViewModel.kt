@@ -14,6 +14,7 @@ import com.focusguard.app.data.local.entity.StudyTaskEntity
 import com.focusguard.app.data.local.entity.UsageLogType
 import com.focusguard.app.data.repository.SyncedUsageSnapshot
 import com.focusguard.app.domain.ear.EarSafetyEngine
+import com.focusguard.app.domain.ear.HealthScoreCalculator
 import com.focusguard.app.domain.modes.SmartModeHelper
 import com.focusguard.app.domain.monitor.LiveMonitorBridge
 import com.focusguard.app.domain.monitor.LiveMonitorSnapshot
@@ -56,7 +57,7 @@ data class HomeDashboardState(
     val combinedHealthScore: Int = 95,
     val healthLabel: String = "Thriving",
     val recreationalMinutesToday: Int = 0,
-    val dailyBudgetMinutes: Int = 75,
+    val dailyBudgetMinutes: Int = 90,
     val studyMinutesToday: Int = 0,
     val screenOnMinutesToday: Int = 0,
     val earSafeMinutesWeek: Int = 0,
@@ -73,6 +74,7 @@ data class HomeDashboardState(
     val todayAppOpens: Int = 0,
     val totalUrgesDefeated: Int = 0,
     val isServiceRunning: Boolean = false,
+    val globalGuardPausedUntilMillis: Long = 0L,
     val studyToUnlockEnabled: Boolean = false,
     val earnedBreakSeconds: Long = 0L,
     val activeSmartMode: SmartModePreset = SmartModePreset.NONE,
@@ -168,10 +170,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val studyMin = (today.studySecRoom / 60L).toInt()
         val screenMin = (screenSec / 60L).toInt()
 
-        val screenScore = computeScreenHealthScore(recMin, settings.dailyRecreationalBudgetMinutes, studyMin)
+        val screenScore = HealthScoreCalculator.computeScreenHealthScore(
+            trackedDistractionMinutes = recMin,
+            dailyBudgetMinutes = settings.dailyRecreationalBudgetMinutes,
+            studyMinutesToday = studyMin
+        )
         val earToday = ear.today
         val earScore = if (earToday != null && earToday.totalListeningSeconds > 0L) {
-            EarSafetyEngine.computeEarHealthScore(
+            HealthScoreCalculator.computeEarHealthScore(
                 safeSeconds = earToday.safeSeconds,
                 cautionSeconds = earToday.cautionSeconds,
                 dangerSeconds = earToday.dangerSeconds,
@@ -180,11 +186,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         } else {
             100
         }
-        val combined = ((screenScore * 0.65f) + (earScore * 0.35f)).toInt().coerceIn(0, 100)
+        val combined = ((screenScore * 0.65f) + (earScore * 0.35f)).toInt().coerceIn(HealthScoreCalculator.MIN_SCORE_FLOOR, 100)
         val label = when {
-            combined >= 80 -> "Thriving"
-            combined >= 55 -> "Balanced"
-            else -> "Needs Pause"
+            combined >= 78 -> "On Track"
+            combined >= 50 -> "Balanced"
+            else -> "Take a Break"
         }
 
         val bars = buildWeeklyBars(content.roomMonthly, content.synced)
@@ -254,6 +260,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             todayAppOpens = act.totalAppOpens,
             totalUrgesDefeated = urgesTotal,
             isServiceRunning = serviceRunning,
+            globalGuardPausedUntilMillis = settings.globalGuardPausedUntilMillis,
             studyToUnlockEnabled = settings.studyToUnlockEnabled,
             earnedBreakSeconds = settings.earnedBreakSeconds,
             activeSmartMode = settings.activeSmartMode,
@@ -301,16 +308,19 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun computeScreenHealthScore(recMin: Int, budgetMin: Int, studyMin: Int): Int {
-        val safeBudget = budgetMin.coerceAtLeast(15)
-        val ratio = recMin.toFloat() / safeBudget.toFloat()
-        val budgetPenalty = when {
-            ratio <= 0.5f -> (ratio * 10f).toInt()
-            ratio <= 1.0f -> (5f + (ratio - 0.5f) * 35f).toInt()
-            else -> (22f + (recMin - safeBudget) * 0.8f).toInt()
+    fun startQuickFocus(focusMinutes: Int) {
+        val shortBreak = if (focusMinutes >= 50) 10 else 5
+        container.pomodoroTimerManager.selectPreset(focusMinutes, shortBreak)
+        container.pomodoroTimerManager.startOrResume()
+    }
+
+    fun togglePauseGuard30m() {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val paused = uiState.value.globalGuardPausedUntilMillis > now
+            val next = if (paused) 0L else now + 30 * 60_000L
+            container.preferencesRepository.setGlobalGuardPausedUntil(next)
         }
-        val studyBonus = (studyMin / 10).coerceAtMost(15)
-        return (85 - budgetPenalty + studyBonus).coerceIn(0, 100)
     }
 
     private fun buildWeeklyBars(

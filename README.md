@@ -2,7 +2,7 @@
 
 > A calm, 100% offline Android anti-doomscrolling, doctor-backed screen & ear health, and study companion app.
 
-![Version](https://img.shields.io/badge/version-4.0.0-72B0FF?style=flat-square)
+![Version](https://img.shields.io/badge/version-4.1.0-72B0FF?style=flat-square)
 ![Platform](https://img.shields.io/badge/Android-API%2026--35-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.20-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square)

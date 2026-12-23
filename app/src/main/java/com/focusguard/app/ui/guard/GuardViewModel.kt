@@ -201,6 +201,19 @@ class GuardViewModel(
         if (enable) UsageMonitorService.start(context) else UsageMonitorService.stop(context)
     }
 
+    fun toggleGlobalPausePopups(pause: Boolean, durationMinutes: Int = 120) {
+        viewModelScope.launch {
+            val until = if (pause) System.currentTimeMillis() + durationMinutes * 60_000L else 0L
+            container.preferencesRepository.setGlobalGuardPausedUntil(until)
+        }
+    }
+
+    fun setMinPopupGapMinutes(minutes: Int) {
+        viewModelScope.launch {
+            container.preferencesRepository.setMinPopupGapMinutes(minutes)
+        }
+    }
+
     fun restartMonitorService(context: Context) {
         UsageMonitorService.stop(context)
         UsageMonitorService.start(context)

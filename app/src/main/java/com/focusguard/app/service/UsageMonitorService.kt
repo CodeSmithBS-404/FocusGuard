@@ -448,20 +448,40 @@ class UsageMonitorService : LifecycleService() {
         // At this point fgPkg IS strictly a user-selected distraction / doomscrolling app!
         _activeDistractionApp.value = fgPkg
 
+        // Respect global "Pause All Pop-Ups" toggle (except opt-in Extreme Mode)
+        val globalGuardPaused = settings.globalGuardPausedUntilMillis > now
+        if (globalGuardPaused && !extremeActive) {
+            container.overlayManager.dismissDopamineDrainVeil()
+            container.overlayManager.dismissDistractionOverlay()
+            flushIfDue(now)
+            return
+        }
+
+        // Helper for study-pass eligibility (YouTube, Browsers, or Bedtime)
+        val isStudyPassEligibleApp = fgPkg == "com.google.android.youtube" ||
+            fgPkg.contains("chrome", ignoreCase = true) ||
+            fgPkg.contains("browser", ignoreCase = true) ||
+            fgPkg.contains("firefox", ignoreCase = true) ||
+            fgPkg.contains("brave", ignoreCase = true) ||
+            fgPkg.contains("edge", ignoreCase = true)
+
         // Eye-rest tick inside active distraction app
         if (deltaSeconds > 0L && settings.eyeCareEnabled && sessionTracker.onScreenTick(deltaSeconds, true)) {
-            NotificationHelper.showEyeCareNotification(this@UsageMonitorService)
-            if (settings.autoPauseMediaEnabled) {
-                container.headphoneMonitor.pauseMediaSafely()
+            if (PermissionHelper.hasOverlayPermission(this)) {
+                if (settings.autoPauseMediaEnabled) {
+                    container.headphoneMonitor.pauseMediaSafely()
+                }
+                val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
+                container.overlayManager.showEyeRestShield(
+                    appName = appLimit.appName,
+                    pinnedNoteTitle = pinnedNote?.title ?: "Today's Study Focus",
+                    backdropStyle = settings.overlayBackdropStyle,
+                    countdownSeconds = 20,
+                    onDismissed = { container.headphoneMonitor.releaseMediaPause() }
+                )
+            } else {
+                NotificationHelper.showEyeCareNotification(this@UsageMonitorService)
             }
-            val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
-            container.overlayManager.showEyeRestShield(
-                appName = appLimit.appName,
-                pinnedNoteTitle = pinnedNote?.title ?: "Today's Study Focus",
-                backdropStyle = settings.overlayBackdropStyle,
-                countdownSeconds = 20,
-                onDismissed = { container.headphoneMonitor.releaseMediaPause() }
-            )
             return
         }
 
@@ -487,6 +507,7 @@ class UsageMonitorService : LifecycleService() {
                     backdropStyle = settings.overlayBackdropStyle,
                     allowSnooze = false,
                     isExtreme = true,
+                    badgeLabel = "EXTREME LOCK",
                     remainingLabel = "${minsLeft}m remaining",
                     pinnedNoteTitle = pinnedNote?.title,
                     pinnedNoteBody = pinnedNote?.content,
@@ -497,7 +518,10 @@ class UsageMonitorService : LifecycleService() {
         }
 
         // Priority 1.5: Habit-to-Unlock (Morning Anchor Gate)
-        if (settings.habitAnchorGateEnabled && container.habitRepository.isAnchorHabitPendingToday()) {
+        if (settings.habitAnchorGateEnabled &&
+            !sessionTracker.isSnoozed(fgPkg, now) &&
+            container.habitRepository.isAnchorHabitPendingToday()
+        ) {
             if (strictBlockedLastPkg != fgPkg) {
                 strictBlockedLastPkg = fgPkg
                 if (settings.autoPauseMediaEnabled) {
@@ -510,6 +534,7 @@ class UsageMonitorService : LifecycleService() {
                     backdropStyle = settings.overlayBackdropStyle,
                     allowSnooze = false,
                     isExtreme = false,
+                    badgeLabel = "HABIT GATE",
                     onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                 )
             }
@@ -517,7 +542,9 @@ class UsageMonitorService : LifecycleService() {
         }
 
         // Priority 2: Study-to-Unlock balance == 0
-        if (StudyUnlockEngine.isSocialLockedByBalance(settings.studyToUnlockEnabled, settings.earnedBreakSeconds - pendingEarnedSpentSeconds)) {
+        if (!sessionTracker.isSnoozed(fgPkg, now) &&
+            StudyUnlockEngine.isSocialLockedByBalance(settings.studyToUnlockEnabled, settings.earnedBreakSeconds - pendingEarnedSpentSeconds)
+        ) {
             if (strictBlockedLastPkg != fgPkg) {
                 strictBlockedLastPkg = fgPkg
                 container.pomodoroTimerManager.recordUrgeDefeated()
@@ -526,10 +553,11 @@ class UsageMonitorService : LifecycleService() {
                 }
                 container.overlayManager.showStrictStudyBlock(
                     appName = appLimit.appName,
-                    reason = "Earned break balance is 0m. Complete a Pomodoro or study task to unlock social time!",
+                    reason = "Earned break balance is 0m. Complete a Pomodoro or study task to unlock social time.",
                     backdropStyle = settings.overlayBackdropStyle,
                     allowSnooze = false,
                     isExtreme = false,
+                    badgeLabel = "STUDY TO UNLOCK",
                     onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                 )
             }
@@ -537,29 +565,38 @@ class UsageMonitorService : LifecycleService() {
         }
 
         // Priority 3: Strict Study Lock (Pomodoro), Bedtime Wind-Down Guard, or active Scheduled Routine
-        val bedtimeActive = settings.bedtimeGuardEnabled && isBedtimeWindDownNow(
-            settings.bedtimeHour,
-            settings.bedtimeMinute
-        )
+        val todayDateKey = currentTrackingDate.toString()
+        val bedtimePausedTonight = settings.bedtimePausedForDateKey == todayDateKey
+        val bedtimeActive = settings.bedtimeGuardEnabled &&
+            !bedtimePausedTonight &&
+            isBedtimeWindDownNow(settings.bedtimeHour, settings.bedtimeMinute)
         val nowTime = LocalTime.now()
-        val todayDow = java.time.LocalDate.now().dayOfWeek
+        val todayDow = currentTrackingDate.dayOfWeek
         val activeRoutine = container.scheduledRoutineRepository.getEnabledRoutines().firstOrNull { r ->
             com.focusguard.app.domain.routine.RoutineScheduleMatcher.isWithinWindow(
                 nowTime, todayDow, r.startHour, r.startMinute, r.endHour, r.endMinute, r.daysMask
             )
         }
         val pomoLockActive = container.pomodoroTimerManager.state.value.isStrictLockActive || settings.strictStudyLockActive
-        if (pomoLockActive || bedtimeActive || activeRoutine != null) {
+        val strictBlockApplicable = (pomoLockActive || bedtimeActive || activeRoutine != null) &&
+            !sessionTracker.isSnoozed(fgPkg, now)
+        if (strictBlockApplicable) {
             if (strictBlockedLastPkg != fgPkg) {
                 strictBlockedLastPkg = fgPkg
                 container.pomodoroTimerManager.recordUrgeDefeated()
                 if (settings.autoPauseMediaEnabled) {
                     container.headphoneMonitor.pauseMediaSafely()
                 }
+                val isBedtimeTrigger = !pomoLockActive && activeRoutine == null && bedtimeActive
+                val badge = when {
+                    pomoLockActive -> "STUDY LOCK"
+                    activeRoutine != null -> "FOCUS ROUTINE"
+                    else -> "BEDTIME WIND-DOWN"
+                }
                 val reason = when {
-                    pomoLockActive -> "A Pomodoro focus session is currently active. Stay locked in!"
+                    pomoLockActive -> "A Pomodoro focus session is currently active."
                     activeRoutine != null -> "Scheduled routine '${activeRoutine.name}' is active right now."
-                    else -> "Bedtime wind-down is active to protect your melatonin & deep sleep."
+                    else -> "Bedtime wind-down is active to protect your sleep."
                 }
                 val pinnedNote = container.studyNoteRepository.getPinnedFocusNote()
                 container.overlayManager.showStrictStudyBlock(
@@ -568,8 +605,25 @@ class UsageMonitorService : LifecycleService() {
                     backdropStyle = settings.overlayBackdropStyle,
                     allowSnooze = false,
                     isExtreme = false,
+                    badgeLabel = badge,
                     pinnedNoteTitle = pinnedNote?.title,
                     pinnedNoteBody = pinnedNote?.content,
+                    allowStudyPass = isStudyPassEligibleApp || isBedtimeTrigger,
+                    onStudyPass = {
+                        sessionTracker.grantStudyPass(fgPkg, durationMinutes = 15, nowMillis = System.currentTimeMillis())
+                        strictBlockedLastPkg = null
+                        container.headphoneMonitor.releaseMediaPause()
+                    },
+                    isBedtime = isBedtimeTrigger,
+                    onPauseBedtimeTonight = if (isBedtimeTrigger) {
+                        {
+                            strictBlockedLastPkg = null
+                            container.headphoneMonitor.releaseMediaPause()
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                container.preferencesRepository.setBedtimePausedForDateKey(todayDateKey)
+                            }
+                        }
+                    } else null,
                     onDismissed = { container.headphoneMonitor.releaseMediaPause() }
                 )
             }
@@ -595,7 +649,6 @@ class UsageMonitorService : LifecycleService() {
                 (pendingDistractionSeconds[fgPkg] ?: 0L)
         )
 
-        // Low-Stimulation Dopamine-Drain Veil at >= 70% of daily cap (auto-dismissed on exit)
         val capSec = appLimit.dailyCapMinutes.coerceAtLeast(1) * 60L
         val detoxActive = settings.adaptiveDetoxEnabled && !settings.detoxTaperingPaused
         val recoveryPlan = if (detoxActive) container.recoveryRepository.getPlan(fgPkg) else null
@@ -605,11 +658,8 @@ class UsageMonitorService : LifecycleService() {
             capSec
         }
         val effectiveCapMinutes = (effectiveCapSec / 60L).toInt().coerceAtLeast(5)
-        if (settings.dopamineVeilEnabled && todaySeconds >= (effectiveCapSec * 0.7f).toLong()) {
-            container.overlayManager.showDopamineDrainVeil()
-        } else {
-            container.overlayManager.dismissDopamineDrainVeil()
-        }
+        // Always ensure any legacy dimming veil is dismissed — FocusGuard never lowers brightness
+        container.overlayManager.dismissDopamineDrainVeil()
 
         val action = sessionTracker.onDistractionForeground(
             packageName = fgPkg,
@@ -620,7 +670,8 @@ class UsageMonitorService : LifecycleService() {
             dailyCapMinutes = effectiveCapMinutes,
             todayTotalSeconds = todaySeconds,
             cooldownMinutes = appLimit.cooldownMinutes,
-            intentionalLaunchEnabled = settings.intentionalLaunchEnabled
+            intentionalLaunchEnabled = settings.intentionalLaunchEnabled,
+            minPopupGapMinutes = settings.minPopupGapMinutes
         )
 
         val elapsedSec = sessionTracker.getElapsedSeconds(fgPkg)
@@ -640,6 +691,8 @@ class UsageMonitorService : LifecycleService() {
                 activeSessionElapsedSeconds = elapsedSec
             )
         }
+
+        val canOverlay = PermissionHelper.hasOverlayPermission(this)
 
         when (action) {
             is MonitorAction.ShowReentryBlocked -> {
@@ -670,8 +723,12 @@ class UsageMonitorService : LifecycleService() {
             }
 
             is MonitorAction.ShowSoftNudge -> {
-                NotificationHelper.showScrollWarningNotification(this, appLimit.appName, action.elapsedMinutes)
-                container.overlayManager.showSoftNudge(appLimit.appName, action.elapsedMinutes)
+                // Single clean signal: overlay if permitted, otherwise notification (never both)
+                if (canOverlay) {
+                    container.overlayManager.showSoftNudge(appLimit.appName, action.elapsedMinutes)
+                } else {
+                    NotificationHelper.showScrollWarningNotification(this, appLimit.appName, action.elapsedMinutes)
+                }
             }
 
             is MonitorAction.ShowHardIntervention -> {
@@ -712,21 +769,24 @@ class UsageMonitorService : LifecycleService() {
                 val prediction = container.neuralEngine.predict(neuralFeatures)
                 val strategyUsed = prediction.bestStrategy
 
-                val recallSnippet = if (settings.flashRecallEnabled && pinnedNote != null) {
-                    pinnedNote.checklist.firstOrNull { !it.isChecked }?.text
-                        ?: pinnedNote.content.lineSequence().firstOrNull { it.isNotBlank() }?.take(80)
-                } else {
-                    null
-                }
                 val reason = if (action.dailyCapReached) {
-                    "Daily cap (${effectiveCapMinutes}m) reached · Risk ${prediction.relapseRiskPercent}%"
+                    "Daily limit (${effectiveCapMinutes}m) reached"
                 } else {
-                    "Continuous session limit · Risk ${prediction.relapseRiskPercent}%"
+                    "Session limit (${appLimit.hardLimitMinutes}m) reached"
+                }
+                val badge = if (action.dailyCapReached) {
+                    "DAILY LIMIT · ${appLimit.appName.uppercase()}"
+                } else {
+                    "${action.elapsedMinutes}M ON ${appLimit.appName.uppercase()}"
                 }
                 if (settings.autoPauseMediaEnabled) {
                     container.headphoneMonitor.pauseMediaSafely()
                 }
-                NotificationHelper.showScrollWarningNotification(this, appLimit.appName, action.elapsedMinutes)
+                // Single clean signal: overlay if permitted, otherwise notification (never both)
+                if (!canOverlay) {
+                    NotificationHelper.showScrollWarningNotification(this, appLimit.appName, action.elapsedMinutes)
+                    return
+                }
 
                 val reentryMins = appLimit.reentryCooldownMinutes.coerceIn(2, 30)
                 val exitCallback: (com.focusguard.app.overlay.ExitActionMode) -> Unit = {
@@ -774,29 +834,24 @@ class UsageMonitorService : LifecycleService() {
                         appName = appLimit.appName,
                         elapsedMinutes = action.elapsedMinutes,
                         reasonLabel = reason,
-                        nextTaskTitle = nextTask?.title ?: "No pending study tasks",
-                        pinnedNoteTitle = pinnedNote?.title ?: "Pin a Study Note in FocusGuard",
-                        pinnedNoteBody = pinnedNote?.content
-                            ?: "Use Notes → Pin as Study Focus to pull your goals here.",
+                        nextTaskTitle = nextTask?.title ?: "No upcoming reminder",
+                        pinnedNoteTitle = pinnedNote?.title ?: "",
+                        pinnedNoteBody = pinnedNote?.content ?: "",
                         backdropStyle = settings.overlayBackdropStyle,
                         allowSnooze = true,
-                        countdownSeconds = prediction.recommendedPauseSeconds.coerceAtLeast(5),
-                        flashRecallSnippet = recallSnippet,
+                        countdownSeconds = prediction.recommendedPauseSeconds.coerceIn(5, 10),
                         habitSwapTitle = habitSwapText,
-                        onHabitSwap = {
-                            lifecycleScope.launch(Dispatchers.IO) {
-                                container.neuralEngine.trainOnline(
-                                    features = neuralFeatures,
-                                    didRelapse = false,
-                                    strategyUsed = com.focusguard.app.domain.neural.InterventionStrategy.HABIT_SWAP,
-                                    strategyRewardPositive = true
-                                )
-                                container.preferencesRepository.setNeuralWeightsJson(container.neuralEngine.exportToJson())
+                        badgeLabelOverride = badge,
+                        allowStudyPass = isStudyPassEligibleApp,
+                        onStudyPass = if (isStudyPassEligibleApp) {
+                            {
+                                sessionTracker.grantStudyPass(fgPkg, durationMinutes = 15, nowMillis = System.currentTimeMillis())
+                                container.headphoneMonitor.releaseMediaPause()
                             }
-                        },
+                        } else null,
                         onExitAction = exitCallback,
                         onSnooze = {
-                            sessionTracker.snooze(fgPkg, durationMinutes = 5)
+                            sessionTracker.snooze(fgPkg, durationMinutes = 10)
                             container.headphoneMonitor.releaseMediaPause()
                             lifecycleScope.launch(Dispatchers.IO) {
                                 container.neuralEngine.trainOnline(

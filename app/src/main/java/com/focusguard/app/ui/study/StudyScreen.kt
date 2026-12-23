@@ -113,6 +113,8 @@ import java.util.Locale
 @Composable
 fun StudyScreen(
     container: AppContainer,
+    initialTab: Int = 0,
+    initialNotesMode: Boolean = false,
     onOpenAiPlanner: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -135,7 +137,8 @@ fun StudyScreen(
     val goals by container.goalRepository.observeAllGoals().collectAsStateWithLifecycle(initialValue = emptyList())
     val milestones by container.goalRepository.observeAllMilestones().collectAsStateWithLifecycle(initialValue = emptyList())
 
-    var selectedTab by remember { mutableIntStateOf(1) } // Default to Pomodoro for zero surprise, Habits & Goals 1 tap away
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var showNotesInTab by remember(initialNotesMode) { mutableStateOf(initialNotesMode) }
     var showAddTaskDialog by remember { mutableStateOf(false) }
     var showManualPicker by remember { mutableStateOf(false) }
 
@@ -143,7 +146,7 @@ fun StudyScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (selectedTab == 2) {
+            if (selectedTab == 2 && !showNotesInTab) {
                 FloatingActionButton(
                     onClick = { showAddTaskDialog = true },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -185,7 +188,7 @@ fun StudyScreen(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
-                        if (selectedTab == 1) {
+                        if (selectedTab == 0) {
                             IconButton(onClick = { com.focusguard.app.FocusClockActivity.launch(context) }) {
                                 Icon(
                                     Icons.Rounded.Fullscreen,
@@ -207,9 +210,9 @@ fun StudyScreen(
 
                 com.focusguard.app.ui.components.SegmentedPillBar(
                     labels = listOf(
+                        "Timer",
                         "Habits",
-                        "Pomodoro",
-                        "Goals & Tasks"
+                        "Notes & Goals"
                     ),
                     selectedIndex = selectedTab,
                     onSelect = { selectedTab = it }
@@ -220,18 +223,16 @@ fun StudyScreen(
                 targetState = selectedTab,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = if (selectedTab == 2 && showNotesInTab) 0.dp else 20.dp),
                 label = "focus_tab"
             ) { tab ->
                 when (tab) {
-                    0 -> com.focusguard.app.ui.focus.HabitsTabContent(
+                    1 -> com.focusguard.app.ui.focus.HabitsTabContent(
                         habits = habits,
                         logsLast14Days = habitLogs,
                         anchorGateEnabled = guardSettings.habitAnchorGateEnabled,
                         onToggleAnchorGate = { enabled ->
-                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).let {
-                                scope.launch { container.preferencesRepository.setHabitAnchorGateEnabled(enabled) }
-                            }
+                            scope.launch { container.preferencesRepository.setHabitAnchorGateEnabled(enabled) }
                         },
                         onToggleHabitLog = { id, dateKey, type ->
                             scope.launch { container.habitRepository.toggleCompletion(id, dateKey, type) }
@@ -244,76 +245,130 @@ fun StudyScreen(
                         }
                     )
 
-                    1 -> PomodoroTabContent(
-                        state = timerState,
-                        tasks = tasks.filter { !it.isCompleted },
-                        presets = presets,
-                        soundscapeMode = guardSettings.soundscapeMode,
-                        soundscapeVolumePercent = guardSettings.soundscapeVolumePercent,
-                        onSoundscapeChange = viewModel::setSoundscape,
-                        onSoundscapeVolumeChange = { vol ->
-                            container.soundscapeEngine.setVolumePercent(vol)
-                            scope.launch { container.preferencesRepository.setSoundscapeVolumePercent(vol) }
-                        },
-                        studyToUnlockEnabled = guardSettings.studyToUnlockEnabled,
-                        earnRatioLabel = "${guardSettings.studyEarnFocusMinutes}m → ${guardSettings.studyEarnBreakMinutes}m",
-                        deskAutoEnter = guardSettings.pomodoroDeskAutoEnter,
-                        deskAutoDim = guardSettings.pomodoroDeskAutoDim,
-                        onToggleDeskAutoEnter = viewModel::setDeskAutoEnter,
-                        onToggleDeskAutoDim = viewModel::setDeskAutoDim,
-                        onOpenDeskClock = { com.focusguard.app.FocusClockActivity.launch(context) },
-                        onSelectPreset = viewModel::applyPreset,
-                        onDeletePreset = viewModel::deletePreset,
-                        onCustomClick = { showManualPicker = true },
-                        onLinkTask = viewModel::linkTask,
-                        onStartOrResume = {
-                            viewModel.startOrResumeTimer()
-                            if (guardSettings.pomodoroDeskAutoEnter) {
-                                com.focusguard.app.FocusClockActivity.launch(context)
-                            }
-                        },
-                        onPause = viewModel::pauseTimer,
-                        onReset = viewModel::resetTimer,
-                        onSkip = viewModel::skipPhase,
-                        onExtend5m = viewModel::extendFiveMinutes,
-                        onToggleAutoBreaks = viewModel::setAutoStartBreaks,
-                        onToggleAutoNextFocus = viewModel::setAutoStartNextFocus,
-                        onToggleKeepBreaksLocked = viewModel::setKeepBreaksLocked,
-                        onToggleAutoDnd = { enable ->
-                            if (enable && !PermissionHelper.hasNotificationPolicyAccess(context)) {
-                                PermissionHelper.launchSafely(context, PermissionHelper.notificationPolicySettingsIntent())
-                            } else {
-                                viewModel.setAutoDndEnabled(enable)
-                            }
-                        },
-                        onSubmitReflection = viewModel::submitReflection,
-                        onDismissReflection = viewModel::dismissReflection
-                    )
-
-                    else -> Column(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.padding(top = 8.dp, bottom = 10.dp)) {
-                            com.focusguard.app.ui.focus.GoalsSectionCard(
-                                goals = goals,
-                                milestones = milestones,
-                                onCreateGoal = { title, desc, target, steps ->
-                                    scope.launch {
-                                        container.goalRepository.createGoalWithMilestones(title, desc, target, "Study", steps)
+                    0 -> Column(modifier = Modifier.fillMaxSize()) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            PomodoroTabContent(
+                                state = timerState,
+                                tasks = tasks.filter { !it.isCompleted },
+                                presets = presets,
+                                soundscapeMode = guardSettings.soundscapeMode,
+                                soundscapeVolumePercent = guardSettings.soundscapeVolumePercent,
+                                onSoundscapeChange = viewModel::setSoundscape,
+                                onSoundscapeVolumeChange = { vol ->
+                                    container.soundscapeEngine.setVolumePercent(vol)
+                                    scope.launch { container.preferencesRepository.setSoundscapeVolumePercent(vol) }
+                                },
+                                studyToUnlockEnabled = guardSettings.studyToUnlockEnabled,
+                                earnRatioLabel = "${guardSettings.studyEarnFocusMinutes}m → ${guardSettings.studyEarnBreakMinutes}m",
+                                deskAutoEnter = guardSettings.pomodoroDeskAutoEnter,
+                                deskAutoDim = guardSettings.pomodoroDeskAutoDim,
+                                onToggleDeskAutoEnter = viewModel::setDeskAutoEnter,
+                                onToggleDeskAutoDim = viewModel::setDeskAutoDim,
+                                onOpenDeskClock = { com.focusguard.app.FocusClockActivity.launch(context) },
+                                onSelectPreset = viewModel::applyPreset,
+                                onDeletePreset = viewModel::deletePreset,
+                                onCustomClick = { showManualPicker = true },
+                                onLinkTask = viewModel::linkTask,
+                                onStartOrResume = {
+                                    viewModel.startOrResumeTimer()
+                                    if (guardSettings.pomodoroDeskAutoEnter) {
+                                        com.focusguard.app.FocusClockActivity.launch(context)
                                     }
                                 },
-                                onToggleMilestone = { m ->
-                                    scope.launch { container.goalRepository.toggleMilestone(m) }
+                                onPause = viewModel::pauseTimer,
+                                onReset = viewModel::resetTimer,
+                                onSkip = viewModel::skipPhase,
+                                onExtend5m = viewModel::extendFiveMinutes,
+                                onToggleAutoBreaks = viewModel::setAutoStartBreaks,
+                                onToggleAutoNextFocus = viewModel::setAutoStartNextFocus,
+                                onToggleKeepBreaksLocked = viewModel::setKeepBreaksLocked,
+                                onToggleAutoDnd = { enable ->
+                                    if (enable && !PermissionHelper.hasNotificationPolicyAccess(context)) {
+                                        PermissionHelper.launchSafely(context, PermissionHelper.notificationPolicySettingsIntent())
+                                    } else {
+                                        viewModel.setAutoDndEnabled(enable)
+                                    }
                                 },
-                                onDeleteGoal = { g ->
-                                    scope.launch { container.goalRepository.deleteGoal(g) }
-                                }
+                                onSubmitReflection = viewModel::submitReflection,
+                                onDismissReflection = viewModel::dismissReflection
                             )
                         }
-                        Box(modifier = Modifier.weight(1f)) {
-                            TasksTabContent(
-                                tasks = tasks,
-                                onToggleComplete = { viewModel.toggleTaskCompleted(context, it) },
-                                onDelete = { viewModel.deleteTask(context, it) }
+                        FocusQuickResetRow(
+                            onOpenUrgeReset = {
+                                if (PermissionHelper.hasOverlayPermission(context)) {
+                                    container.overlayManager.showUrgeSurfingOverlay(
+                                        pinnedMicroAction = "Take 3 slow breaths, then return to your study focus.",
+                                        onCompleted = { container.pomodoroTimerManager.recordUrgeDefeated() }
+                                    )
+                                }
+                            }
+                        )
+                    }
+
+                    else -> Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = if (showNotesInTab) 20.dp else 0.dp,
+                                    vertical = 8.dp
+                                ),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = showNotesInTab,
+                                onClick = { showNotesInTab = true },
+                                label = { Text("Pinned Notes", maxLines = 1, softWrap = false) },
+                                modifier = Modifier.weight(1f),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                )
                             )
+                            FilterChip(
+                                selected = !showNotesInTab,
+                                onClick = { showNotesInTab = false },
+                                label = { Text("Goals & Tasks", maxLines = 1, softWrap = false) },
+                                modifier = Modifier.weight(1f),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                        }
+
+                        if (showNotesInTab) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                com.focusguard.app.ui.notes.NotesScreen(
+                                    container = container,
+                                    onOpenAiPlanner = onOpenAiPlanner
+                                )
+                            }
+                        } else {
+                            Box(modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)) {
+                                com.focusguard.app.ui.focus.GoalsSectionCard(
+                                    goals = goals,
+                                    milestones = milestones,
+                                    onCreateGoal = { title, desc, target, steps ->
+                                        scope.launch {
+                                            container.goalRepository.createGoalWithMilestones(title, desc, target, "Study", steps)
+                                        }
+                                    },
+                                    onToggleMilestone = { m ->
+                                        scope.launch { container.goalRepository.toggleMilestone(m) }
+                                    },
+                                    onDeleteGoal = { g ->
+                                        scope.launch { container.goalRepository.deleteGoal(g) }
+                                    }
+                                )
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                TasksTabContent(
+                                    tasks = tasks,
+                                    onToggleComplete = { viewModel.toggleTaskCompleted(context, it) },
+                                    onDelete = { viewModel.deleteTask(context, it) }
+                                )
+                            }
                         }
                     }
                 }
@@ -1241,3 +1296,42 @@ private fun AddTaskDialog(
         }
     )
 }
+
+@Composable
+private fun FocusQuickResetRow(onOpenUrgeReset: () -> Unit) {
+    var eyeSecs by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(eyeSecs) {
+        if (eyeSecs > 0) {
+            kotlinx.coroutines.delay(1_000L)
+            eyeSecs -= 1
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        OutlinedButton(
+            onClick = onOpenUrgeReset,
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+        ) {
+            Text("Urge Reset", maxLines = 1, softWrap = false)
+        }
+        OutlinedButton(
+            onClick = { eyeSecs = if (eyeSecs > 0) 0 else 20 },
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+        ) {
+            Text(
+                if (eyeSecs > 0) "Eye Rest ${eyeSecs}s" else "20-20-20 Rest",
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+

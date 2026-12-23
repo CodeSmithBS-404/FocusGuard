@@ -69,22 +69,25 @@ enum class SurfaceMode(val label: String) {
 
 data class GuardSettings(
     val onboardingCompleted: Boolean = false,
-    val dailyRecreationalBudgetMinutes: Int = 75,
-    val defaultSessionSoftMinutes: Int = 10,
-    val defaultSessionHardMinutes: Int = 15,
-    val cooldownMinutes: Int = 3,
+    val dailyRecreationalBudgetMinutes: Int = 90,
+    val defaultSessionSoftMinutes: Int = 20,
+    val defaultSessionHardMinutes: Int = 30,
+    val cooldownMinutes: Int = 5,
+    val minPopupGapMinutes: Int = 15,
+    val globalGuardPausedUntilMillis: Long = 0L,
+    val bedtimePausedForDateKey: String = "",
     val eyeCareEnabled: Boolean = true,
     val eyeRestTrackedAppsOnly: Boolean = true,
     val intentionalLaunchEnabled: Boolean = false,
-    val bedtimeGuardEnabled: Boolean = true,
+    val bedtimeGuardEnabled: Boolean = false,
     val bedtimeHour: Int = 23,
     val bedtimeMinute: Int = 0,
     val strictStudyLockActive: Boolean = false,
     val strictStudyEndsAtMillis: Long = 0L,
     val monitorServiceEnabled: Boolean = true,
     // Overlays & Call-Safe Media Auto-Pause
-    val overlayBackdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.FROSTED_PINE,
-    val softRedTintWarningEnabled: Boolean = true,
+    val overlayBackdropStyle: OverlayBackdropStyle = OverlayBackdropStyle.SOFT_DARK_DIM,
+    val softRedTintWarningEnabled: Boolean = false,
     val autoPauseMediaEnabled: Boolean = true,
     // Ear Health (WHO 60/60)
     val earGuardEnabled: Boolean = true,
@@ -103,8 +106,8 @@ data class GuardSettings(
     val whitelistedStudyApps: Set<String> = emptySet(),
     val extremeAudioKillEnabled: Boolean = true,
     val reentryCooldownMinutes: Int = 5,
-    val flashRecallEnabled: Boolean = true,
-    val strictVolumeLockEnabled: Boolean = true,
+    val flashRecallEnabled: Boolean = false,
+    val strictVolumeLockEnabled: Boolean = false,
     val applyCapToSpeaker: Boolean = false,
     val dailyDigestEnabled: Boolean = true,
     val dailyDigestHour: Int = 21,
@@ -126,14 +129,14 @@ data class GuardSettings(
     val pomodoroDeskAutoEnter: Boolean = false,
     val pomodoroDeskAutoDim: Boolean = true,
     val totalUrgesDefeated: Int = 0,
-    // Adaptive Detox Plan & Integrated Friction Toggles
+    // Adaptive Detox Plan & Integrated Friction Toggles (Dim Veil strictly OFF by default)
     val adaptiveDetoxEnabled: Boolean = true,
     val detoxTaperingPaused: Boolean = false,
     val detoxPaceName: String = "BALANCED",
-    val preOpenSpeedBumpEnabled: Boolean = true,
+    val preOpenSpeedBumpEnabled: Boolean = false,
     val dailyOpenTrafficCapEnabled: Boolean = true,
-    val dopamineVeilEnabled: Boolean = true,
-    val intentionTriggerCheckEnabled: Boolean = true,
+    val dopamineVeilEnabled: Boolean = false,
+    val intentionTriggerCheckEnabled: Boolean = false,
     // On-Device Neural Engine, Habit Anchor Gate, AI Planner & Soundscape Volume
     val neuralWeightsJson: String = "",
     val habitAnchorGateEnabled: Boolean = false,
@@ -230,6 +233,9 @@ class UserPreferencesRepository(private val context: Context) {
         val AI_GEMINI_MODEL = stringPreferencesKey("ai_gemini_model")
         val AI_SHARE_FOCUS_CONTEXT = booleanPreferencesKey("ai_share_focus_context")
         val SOUNDSCAPE_VOLUME_PERCENT = intPreferencesKey("soundscape_volume_percent")
+        val MIN_POPUP_GAP_MIN = intPreferencesKey("min_popup_gap_min")
+        val GLOBAL_GUARD_PAUSED_UNTIL = longPreferencesKey("global_guard_paused_until")
+        val BEDTIME_PAUSED_DATE_KEY = stringPreferencesKey("bedtime_paused_date_key")
 
         val DAILY_STUDY_GOAL_MIN = intPreferencesKey("daily_study_goal_min")
         val STREAK_FREEZE_WEEK_KEY = stringPreferencesKey("streak_freeze_week_key")
@@ -277,15 +283,18 @@ class UserPreferencesRepository(private val context: Context) {
 
         GuardSettings(
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
-            dailyRecreationalBudgetMinutes = prefs[Keys.DAILY_RECREATIONAL_BUDGET_MIN] ?: 75,
-            defaultSessionSoftMinutes = prefs[Keys.DEFAULT_SOFT_MIN] ?: 10,
-            defaultSessionHardMinutes = prefs[Keys.DEFAULT_HARD_MIN] ?: 15,
-            cooldownMinutes = prefs[Keys.COOLDOWN_MIN] ?: 3,
+            dailyRecreationalBudgetMinutes = prefs[Keys.DAILY_RECREATIONAL_BUDGET_MIN] ?: 90,
+            defaultSessionSoftMinutes = prefs[Keys.DEFAULT_SOFT_MIN] ?: 20,
+            defaultSessionHardMinutes = prefs[Keys.DEFAULT_HARD_MIN] ?: 30,
+            cooldownMinutes = prefs[Keys.COOLDOWN_MIN] ?: 5,
+            minPopupGapMinutes = (prefs[Keys.MIN_POPUP_GAP_MIN] ?: 15).coerceIn(5, 60),
+            globalGuardPausedUntilMillis = prefs[Keys.GLOBAL_GUARD_PAUSED_UNTIL] ?: 0L,
+            bedtimePausedForDateKey = prefs[Keys.BEDTIME_PAUSED_DATE_KEY] ?: "",
             reentryCooldownMinutes = (prefs[Keys.REENTRY_COOLDOWN_MIN] ?: 5).coerceIn(2, 30),
             eyeCareEnabled = prefs[Keys.EYE_CARE_ENABLED] ?: true,
             eyeRestTrackedAppsOnly = prefs[Keys.EYE_REST_TRACKED_ONLY] ?: true,
             intentionalLaunchEnabled = prefs[Keys.INTENTIONAL_LAUNCH_ENABLED] ?: false,
-            bedtimeGuardEnabled = prefs[Keys.BEDTIME_GUARD_ENABLED] ?: true,
+            bedtimeGuardEnabled = prefs[Keys.BEDTIME_GUARD_ENABLED] ?: false,
             bedtimeHour = prefs[Keys.BEDTIME_HOUR] ?: 23,
             bedtimeMinute = prefs[Keys.BEDTIME_MINUTE] ?: 0,
             strictStudyLockActive = prefs[Keys.STRICT_STUDY_LOCK_ACTIVE] ?: false,
@@ -293,14 +302,14 @@ class UserPreferencesRepository(private val context: Context) {
             monitorServiceEnabled = prefs[Keys.MONITOR_SERVICE_ENABLED] ?: true,
 
             overlayBackdropStyle = resolvedBackdrop,
-            softRedTintWarningEnabled = prefs[Keys.SOFT_RED_TINT_ENABLED] ?: true,
+            softRedTintWarningEnabled = prefs[Keys.SOFT_RED_TINT_ENABLED] ?: false,
             autoPauseMediaEnabled = prefs[Keys.AUTO_PAUSE_MEDIA_ENABLED] ?: true,
-            flashRecallEnabled = prefs[Keys.FLASH_RECALL_ENABLED] ?: true,
+            flashRecallEnabled = prefs[Keys.FLASH_RECALL_ENABLED] ?: false,
 
             earGuardEnabled = prefs[Keys.EAR_GUARD_ENABLED] ?: true,
             safeVolumeCapPercent = (prefs[Keys.SAFE_VOLUME_CAP_PERCENT] ?: 60).coerceIn(40, 85),
-            autoSafeVolumeEnabled = prefs[Keys.AUTO_SAFE_VOLUME_ENABLED] ?: true,
-            strictVolumeLockEnabled = prefs[Keys.STRICT_VOLUME_LOCK_ENABLED] ?: true,
+            autoSafeVolumeEnabled = prefs[Keys.AUTO_SAFE_VOLUME_ENABLED] ?: false,
+            strictVolumeLockEnabled = prefs[Keys.STRICT_VOLUME_LOCK_ENABLED] ?: false,
             applyCapToSpeaker = prefs[Keys.APPLY_CAP_TO_SPEAKER] ?: false,
             extremeEarGuardEnabled = prefs[Keys.EXTREME_EAR_GUARD_ENABLED] ?: false,
             forceEarRestCooldownEnabled = prefs[Keys.FORCE_EAR_REST_COOLDOWN_ENABLED] ?: false,
@@ -341,10 +350,10 @@ class UserPreferencesRepository(private val context: Context) {
             adaptiveDetoxEnabled = prefs[Keys.ADAPTIVE_DETOX_ENABLED] ?: true,
             detoxTaperingPaused = prefs[Keys.DETOX_TAPERING_PAUSED] ?: false,
             detoxPaceName = prefs[Keys.DETOX_PACE_NAME] ?: "BALANCED",
-            preOpenSpeedBumpEnabled = prefs[Keys.PRE_OPEN_SPEED_BUMP_ENABLED] ?: true,
+            preOpenSpeedBumpEnabled = prefs[Keys.PRE_OPEN_SPEED_BUMP_ENABLED] ?: false,
             dailyOpenTrafficCapEnabled = prefs[Keys.DAILY_OPEN_TRAFFIC_CAP_ENABLED] ?: true,
-            dopamineVeilEnabled = prefs[Keys.DOPAMINE_VEIL_ENABLED] ?: true,
-            intentionTriggerCheckEnabled = prefs[Keys.INTENTION_TRIGGER_CHECK_ENABLED] ?: true,
+            dopamineVeilEnabled = prefs[Keys.DOPAMINE_VEIL_ENABLED] ?: false,
+            intentionTriggerCheckEnabled = prefs[Keys.INTENTION_TRIGGER_CHECK_ENABLED] ?: false,
 
             neuralWeightsJson = prefs[Keys.NEURAL_WEIGHTS_JSON] ?: "",
             habitAnchorGateEnabled = prefs[Keys.HABIT_ANCHOR_GATE_ENABLED] ?: false,
@@ -641,6 +650,18 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setSoundscapeVolumePercent(percent: Int) {
         context.focusGuardDataStore.edit { it[Keys.SOUNDSCAPE_VOLUME_PERCENT] = percent.coerceIn(5, 50) }
+    }
+
+    suspend fun setMinPopupGapMinutes(minutes: Int) {
+        context.focusGuardDataStore.edit { it[Keys.MIN_POPUP_GAP_MIN] = minutes.coerceIn(5, 60) }
+    }
+
+    suspend fun setGlobalGuardPausedUntil(untilMillis: Long) {
+        context.focusGuardDataStore.edit { it[Keys.GLOBAL_GUARD_PAUSED_UNTIL] = untilMillis.coerceAtLeast(0L) }
+    }
+
+    suspend fun setBedtimePausedForDateKey(dateKey: String) {
+        context.focusGuardDataStore.edit { it[Keys.BEDTIME_PAUSED_DATE_KEY] = dateKey }
     }
 
     suspend fun setActiveSmartMode(mode: SmartModePreset) {

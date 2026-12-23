@@ -163,15 +163,53 @@ class EarSafetyEngine {
             dailyBudgetMinutes: Int = 120
         ): Int {
             val totalMin = ((safeSeconds + cautionSeconds + dangerSeconds) / 60L).toInt()
+            if (totalMin <= 60 && cautionSeconds <= 0L && dangerSeconds <= 0L) return 100
             val dangerMin = (dangerSeconds / 60L).toInt()
             val cautionMin = (cautionSeconds / 60L).toInt()
-            val safeBudget = dailyBudgetMinutes.coerceAtLeast(30)
-            val overBudgetPenalty = ((totalMin - safeBudget).coerceAtLeast(0) * 0.5f).toInt()
+            val safeBudget = dailyBudgetMinutes.coerceAtLeast(60)
+            val overBudgetPenalty = ((totalMin - safeBudget).coerceAtLeast(0) * 0.4f).toInt()
             val cautionPenalty = (cautionMin / 5).coerceAtMost(20)
             val dangerPenalty = (dangerMin * 3).coerceAtMost(50)
-            return (100 - overBudgetPenalty - cautionPenalty - dangerPenalty).coerceIn(0, 100)
+            return (100 - overBudgetPenalty - cautionPenalty - dangerPenalty).coerceIn(15, 100)
         }
     }
+}
+
+/**
+ * Pure-Kotlin smooth Screen & Ear Health score calculator (never falsely slams to 0/100).
+ */
+object HealthScoreCalculator {
+    const val MIN_SCORE_FLOOR = 15
+
+    fun computeScreenHealthScore(
+        trackedDistractionMinutes: Int,
+        dailyBudgetMinutes: Int,
+        studyMinutesToday: Int
+    ): Int {
+        val safeDistraction = trackedDistractionMinutes.coerceAtLeast(0)
+        if (safeDistraction == 0) return 100
+        val safeBudget = dailyBudgetMinutes.coerceAtLeast(30)
+        val ratio = safeDistraction.toFloat() / safeBudget.toFloat()
+        val budgetPenalty = when {
+            ratio <= 0.5f -> (ratio * 12f).toInt()
+            ratio <= 1.0f -> (6f + (ratio - 0.5f) * 32f).toInt()
+            else -> (22f + (ratio - 1.0f) * 35f).toInt().coerceAtMost(75)
+        }
+        val studyBonus = (studyMinutesToday.coerceAtLeast(0) / 10).coerceAtMost(15)
+        return (100 - budgetPenalty + studyBonus).coerceIn(MIN_SCORE_FLOOR, 100)
+    }
+
+    fun computeEarHealthScore(
+        safeSeconds: Long,
+        cautionSeconds: Long,
+        dangerSeconds: Long,
+        dailyBudgetMinutes: Int = 120
+    ): Int = EarSafetyEngine.computeEarHealthScore(
+        safeSeconds = safeSeconds,
+        cautionSeconds = cautionSeconds,
+        dangerSeconds = dangerSeconds,
+        dailyBudgetMinutes = dailyBudgetMinutes
+    )
 }
 
 /**
@@ -217,18 +255,18 @@ object VolumeCeilingMath {
 
 /**
  * Pure-Kotlin state guard eliminating self-triggering volume clamp/toast loops
- * and false-positive enforcement when audio routes to the built-in speaker.
+ * and false-positive enforcement when audio routes to speaker/earpiece.
  */
 class VolumeGuardPolicy(
     private val selfClampSuppressMs: Long = SELF_CLAMP_SUPPRESS_MS,
     private val toastRateLimitMs: Long = TOAST_RATE_LIMIT_MS
 ) {
     @Volatile
-    private var lastSelfClampElapsedMs: Long = -10_000L
+    private var lastSelfClampElapsedMs: Long = -120_000L
     @Volatile
     private var lastClampedIndex: Int = -1
     @Volatile
-    private var lastToastElapsedMs: Long = -10_000L
+    private var lastToastElapsedMs: Long = -120_000L
 
     fun recordSelfClamp(clampedIndex: Int, elapsedMs: Long) {
         lastClampedIndex = clampedIndex
@@ -250,29 +288,31 @@ class VolumeGuardPolicy(
     }
 
     fun resetDisconnectState() {
-        lastSelfClampElapsedMs = -10_000L
+        lastSelfClampElapsedMs = -120_000L
         lastClampedIndex = -1
     }
 
     companion object {
-        const val SELF_CLAMP_SUPPRESS_MS = 600L
-        const val TOAST_RATE_LIMIT_MS = 5_000L
+        const val SELF_CLAMP_SUPPRESS_MS = 1_000L
+        const val TOAST_RATE_LIMIT_MS = 60_000L
 
         /**
-         * Returns true ONLY if active media routing is genuinely going to headphones/earbuds.
-         * If activeMediaDeviceTypes is non-empty and contains BUILTIN_SPEAKER (with no headset),
-         * immediately returns false even when Bluetooth radio or a smartwatch is connected.
+         * Strict active headphone check:
+         * On API 33+, if activeMediaDeviceTypes contains BUILTIN_SPEAKER or BUILTIN_EARPIECE,
+         * returns false IMMEDIATELY (even if Bluetooth radio or a smartwatch is connected).
          */
         fun isHeadphoneAudioRouted(
             activeMediaDeviceTypes: List<Int>,
             allOutputDeviceTypes: List<Int>,
             headphoneTypeSet: Set<Int>,
-            speakerType: Int
+            speakerType: Int,
+            earpieceType: Int = 1
         ): Boolean {
             if (activeMediaDeviceTypes.isNotEmpty()) {
                 val activeHasHeadphone = activeMediaDeviceTypes.any { it in headphoneTypeSet }
                 if (activeHasHeadphone) return true
-                if (speakerType in activeMediaDeviceTypes) return false
+                if (speakerType in activeMediaDeviceTypes || earpieceType in activeMediaDeviceTypes) return false
+                return false
             }
             return allOutputDeviceTypes.any { it in headphoneTypeSet }
         }

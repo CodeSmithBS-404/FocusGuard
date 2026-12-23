@@ -124,10 +124,10 @@ fun InsightsScreen(container: AppContainer) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("Insights", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
+                    Text("Activity", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
                     Text(
-                        "${numFmt.format(state.syncedEventCount)} Android events synced",
-                        style = MaterialTheme.typography.labelSmall.merge(TabularNumeralStyle),
+                        "Screen time & daily patterns",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

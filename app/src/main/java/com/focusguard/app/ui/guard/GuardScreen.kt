@@ -106,9 +106,21 @@ fun GuardScreen(
 
     var editingApp by remember { mutableStateOf<AppLimitEntity?>(null) }
     var showUninstalled by remember { mutableStateOf(false) }
+    var expandTrackedApps by remember { mutableStateOf(true) }
+    var expandDetoxSchedules by remember { mutableStateOf(false) }
+    var expandEarHealth by remember(uiState.audioSnapshot.isHeadphonesConnected) {
+        mutableStateOf(uiState.audioSnapshot.isHeadphonesConnected)
+    }
+    var expandExtremePass by remember { mutableStateOf(false) }
+
     val timeFormatter = remember { DateTimeFormatter.ofPattern("h:mm a") }
     val bedtime = LocalTime.of(settings.bedtimeHour, settings.bedtimeMinute)
     val windDownStart = bedtime.minusMinutes(60)
+    val nowMs = System.currentTimeMillis()
+    val allPopupsPaused = settings.globalGuardPausedUntilMillis > nowMs
+    val pauseMinsLeft = if (allPopupsPaused) {
+        ((settings.globalGuardPausedUntilMillis - nowMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+    } else 0L
 
     LazyColumn(
         modifier = Modifier
@@ -126,9 +138,17 @@ fun GuardScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Guard", style = MaterialTheme.typography.headlineLarge)
                     Text(
-                        text = if (uiState.isServiceRunning) "Shield active · ${uiState.liveMonitor.currentAppName ?: "Idle"}" else "Monitor paused — tap Settings to check",
+                        text = when {
+                            allPopupsPaused -> "All pop-ups paused · ${pauseMinsLeft}m left"
+                            uiState.isServiceRunning -> "Protection active"
+                            else -> "Monitor paused"
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (uiState.isServiceRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                        color = when {
+                            allPopupsPaused -> MaterialTheme.colorScheme.tertiary
+                            uiState.isServiceRunning -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -145,394 +165,450 @@ fun GuardScreen(
             }
         }
 
-        // Prominent Adaptive Detox Plan Card
-        item(key = "adaptive_detox_plan") {
-            AdaptiveDetoxPlanCard(
-                settings = settings,
-                plans = uiState.recoveryPlans,
-                isRecalculating = uiState.isRecalculatingDetox,
-                onToggleMaster = viewModel::toggleAdaptiveDetox,
-                onSelectPace = viewModel::selectDetoxPace,
-                onSelectStage = viewModel::selectDetoxStage,
-                onRecalculateBaseline = viewModel::recalculateDetoxBaseline,
-                onToggleSpeedBump = viewModel::setPreOpenSpeedBumpEnabled,
-                onToggleTrafficCaps = viewModel::setDailyOpenTrafficCapEnabled,
-                onToggleDimVeil = viewModel::setDopamineVeilEnabled,
-                onToggleIntentionCheck = viewModel::setIntentionTriggerCheckEnabled
-            )
-        }
-
-        // Transparent On-Device Neural Brain Card
-        item(key = "neural_brain_card") {
-            val nowHour = java.time.LocalTime.now().hour
-            val pred = remember(uiState.syncedEventCount, settings.neuralWeightsJson, nowHour) {
-                container.neuralEngine.predict(
-                    com.focusguard.app.domain.neural.NeuralFeatures(
-                        hourOfDay = nowHour,
-                        historicalRelapseRateAtHour = container.neuralEngine.getHistoricalRelapseRate(nowHour),
-                        fatigueOrBedtimeProximity = if (nowHour >= 22 || nowHour <= 5) 0.7f else 0.15f
-                    )
-                )
-            }
-            val (bestStrategy, bestPct) = remember(settings.neuralWeightsJson) {
-                container.neuralEngine.getMostEffectiveStrategy()
-            }
-            val riskHours = remember(settings.neuralWeightsJson) {
-                container.neuralEngine.getHighRiskHours(2)
-            }
-            val riskColor = when (pred.riskLabel) {
-                "High" -> MaterialTheme.colorScheme.error
-                "Moderate" -> MaterialTheme.colorScheme.tertiary
-                else -> MaterialTheme.colorScheme.primary
-            }
-            TonalCard(cornerRadius = 22.dp) {
+        // Global Pause All Pop-Ups Toggle
+        item(key = "global_pause_toggle") {
+            TonalCard(cornerRadius = 20.dp, contentPadding = 16.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Neural Brain (100% On-Device)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(riskColor.copy(alpha = 0.18f))
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Pause All Pop-Ups",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (allPopupsPaused) "Muted for ${pauseMinsLeft}m more" else "Temporarily mute all alerts for 2 hours",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = allPopupsPaused,
+                        onCheckedChange = { pause -> viewModel.toggleGlobalPausePopups(pause, durationMinutes = 120) }
+                    )
+                }
+            }
+        }
+
+        // CARD 1 — Tracked Apps & Limits (Expanded by default)
+        item(key = "card_tracked_apps_header") {
+            CollapsibleGuardHeader(
+                icon = Icons.Rounded.Timer,
+                title = "Tracked Apps & Limits",
+                subtitle = "${(uiState.installedApps.ifEmpty { uiState.apps }).count { it.isDistractionApp }} tracked · ${settings.minPopupGapMinutes}m min gap",
+                expanded = expandTrackedApps,
+                onToggle = { expandTrackedApps = !expandTrackedApps }
+            )
+        }
+
+        if (expandTrackedApps) {
+            item(key = "tracked_apps_search") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "${pred.riskLabel} · ${pred.relapseRiskPercent}%",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = riskColor,
-                            maxLines = 1,
-                            softWrap = false
+                            "Tap an app to adjust its limits",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = { viewModel.scanInstalledApps(context) },
+                            enabled = !uiState.isScanningApps,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            if (uiState.isScanningApps) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Scan", maxLines = 1, softWrap = false)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = viewModel::onSearchChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Filter apps...") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (uiState.searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { viewModel.onSearchChange("") }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                }
+            }
+
+            items(
+                items = uiState.installedApps.ifEmpty { uiState.apps },
+                key = { it.packageName },
+                contentType = { "tracked_app" }
+            ) { app ->
+                TrackedAppCard(
+                    app = app,
+                    isWhitelisted = app.packageName in settings.whitelistedStudyApps,
+                    onToggle = { enabled -> viewModel.toggleDistractionApp(app, enabled) },
+                    onClick = { editingApp = app }
+                )
+            }
+
+            if (uiState.uninstalledApps.isNotEmpty()) {
+                item(key = "uninstalled_header", contentType = "section_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .clickable { showUninstalled = !showUninstalled }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Not installed (${uiState.uninstalledApps.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (showUninstalled) "Hide" else "Show",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Samples: ${pred.trainingSamples} · Best: ${bestStrategy.shortLabel} ($bestPct%) · Pause: ${pred.recommendedPauseSeconds}s",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (riskHours.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        "Learned peak-risk hours: ${riskHours.joinToString(", ") { h -> "%02d:00".format(h) }}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.tertiary
-                    )
+                if (showUninstalled) {
+                    items(
+                        items = uiState.uninstalledApps,
+                        key = { "u_${it.packageName}" },
+                        contentType = { "uninstalled_app" }
+                    ) { app ->
+                        TrackedAppCard(
+                            app = app,
+                            isWhitelisted = app.packageName in settings.whitelistedStudyApps,
+                            onToggle = { enabled -> viewModel.toggleDistractionApp(app, enabled) },
+                            onClick = { editingApp = app }
+                        )
+                    }
                 }
             }
         }
 
-        // Bold Extreme Mode Control Deck
-        item {
-            ExtremeModeSection(
-                settings = settings,
-                permissions = permissions,
-                notes = uiState.allNotes,
-                onActivate = { mins, method, antiBypass, audioKill ->
-                    viewModel.activateExtremeMode(context, mins, method, antiBypass, audioKill)
-                },
-                onUnlockConfirmed = viewModel::deactivateExtremeMode,
-                onPermissionsChanged = { permissions = PermissionHelper.checkAll(context) }
+        // CARD 2 — Adaptive Detox & Schedules (Collapsible)
+        item(key = "card_detox_schedules_header") {
+            CollapsibleGuardHeader(
+                icon = Icons.Rounded.Bedtime,
+                title = "Adaptive Detox & Schedules",
+                subtitle = "Detox ${if (settings.adaptiveDetoxEnabled && !settings.detoxTaperingPaused) "ON" else "OFF"} · Bedtime ${if (settings.bedtimeGuardEnabled) bedtime.format(timeFormatter) else "OFF"} · ${uiState.routines.count { it.isEnabled }} routines",
+                expanded = expandDetoxSchedules,
+                onToggle = { expandDetoxSchedules = !expandDetoxSchedules }
             )
         }
 
-        // Scheduled Focus Routines (Auto-Pilot)
-        item {
-            ScheduledRoutinesCard(
-                routines = uiState.routines,
-                onAddRoutine = viewModel::saveRoutine,
-                onToggleRoutine = viewModel::toggleRoutine,
-                onDeleteRoutine = viewModel::deleteRoutine
-            )
-        }
+        if (expandDetoxSchedules) {
+            item(key = "adaptive_detox_plan") {
+                AdaptiveDetoxPlanCard(
+                    settings = settings,
+                    plans = uiState.recoveryPlans,
+                    isRecalculating = uiState.isRecalculatingDetox,
+                    onToggleMaster = viewModel::toggleAdaptiveDetox,
+                    onSelectPace = viewModel::selectDetoxPace,
+                    onSelectStage = viewModel::selectDetoxStage,
+                    onRecalculateBaseline = viewModel::recalculateDetoxBaseline,
+                    onToggleSpeedBump = viewModel::setPreOpenSpeedBumpEnabled,
+                    onToggleTrafficCaps = viewModel::setDailyOpenTrafficCapEnabled,
+                    onToggleDimVeil = viewModel::setDopamineVeilEnabled,
+                    onToggleIntentionCheck = viewModel::setIntentionTriggerCheckEnabled
+                )
+            }
 
-        // Headphone 60/60 Live Meter Card
-        item {
-            TonalCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            item(key = "neural_brain_card") {
+                val nowHour = java.time.LocalTime.now().hour
+                val pred = remember(uiState.syncedEventCount, settings.neuralWeightsJson, nowHour) {
+                    container.neuralEngine.predict(
+                        com.focusguard.app.domain.neural.NeuralFeatures(
+                            hourOfDay = nowHour,
+                            historicalRelapseRateAtHour = container.neuralEngine.getHistoricalRelapseRate(nowHour),
+                            fatigueOrBedtimeProximity = if (nowHour >= 22 || nowHour <= 5) 0.7f else 0.15f
+                        )
+                    )
+                }
+                val (bestStrategy, bestPct) = remember(settings.neuralWeightsJson) {
+                    container.neuralEngine.getMostEffectiveStrategy()
+                }
+                val riskHours = remember(settings.neuralWeightsJson) {
+                    container.neuralEngine.getHighRiskHours(2)
+                }
+                val riskColor = when (pred.riskLabel) {
+                    "High" -> MaterialTheme.colorScheme.error
+                    "Moderate" -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                TonalCard(cornerRadius = 22.dp) {
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Headphones, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                        Text("Neural Brain (On-Device)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(riskColor.copy(alpha = 0.18f))
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                "${pred.riskLabel} · ${pred.relapseRiskPercent}%",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = riskColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Samples: ${pred.trainingSamples} · Best: ${bestStrategy.shortLabel} ($bestPct%) · Pause: ${pred.recommendedPauseSeconds}s",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (riskHours.isNotEmpty()) {
+                        Spacer(Modifier.height(2.dp))
                         Text(
-                            "Headphone 60/60 Live Meter",
-                            style = MaterialTheme.typography.titleMedium,
+                            "Learned peak-risk hours: ${riskHours.joinToString(", ") { h -> "%02d:00".format(h) }}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                }
+            }
+
+            item(key = "routines_card") {
+                ScheduledRoutinesCard(
+                    routines = uiState.routines,
+                    onAddRoutine = viewModel::saveRoutine,
+                    onToggleRoutine = viewModel::toggleRoutine,
+                    onDeleteRoutine = viewModel::deleteRoutine
+                )
+            }
+
+            item(key = "health_rules_card") {
+                TonalCard {
+                    Text("Pop-Up & Screen Health Rules", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Overlay Backdrop Style",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val backdropEntries = com.focusguard.app.core.prefs.OverlayBackdropStyle.entries
+                    com.focusguard.app.ui.components.SegmentedPillBar(
+                        labels = listOf("Pine", "Soft Dim", "Amber"),
+                        selectedIndex = backdropEntries.indexOf(settings.overlayBackdropStyle).coerceAtLeast(0),
+                        onSelect = { idx -> viewModel.setOverlayBackdropStyle(backdropEntries[idx]) }
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Min Gap Between Pop-Ups", style = MaterialTheme.typography.titleSmall)
+                        Text("${settings.minPopupGapMinutes} min", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Slider(
+                        value = settings.minPopupGapMinutes.toFloat(),
+                        onValueChange = { viewModel.setMinPopupGapMinutes(((it / 5).toInt() * 5).coerceIn(5, 60)) },
+                        valueRange = 5f..60f,
+                        track = { sliderState ->
+                            SliderDefaults.Track(sliderState = sliderState, drawStopIndicator = {}, thumbTrackGapSize = 0.dp)
+                        }
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Daily Recreational Budget", style = MaterialTheme.typography.titleSmall)
+                        Text("${settings.dailyRecreationalBudgetMinutes} min", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Slider(
+                        value = settings.dailyRecreationalBudgetMinutes.toFloat(),
+                        onValueChange = { viewModel.setDailyBudget((it / 5).toInt() * 5) },
+                        valueRange = 30f..180f,
+                        track = { sliderState ->
+                            SliderDefaults.Track(sliderState = sliderState, drawStopIndicator = {}, thumbTrackGapSize = 0.dp)
+                        }
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    HealthToggleRow(
+                        icon = Icons.Rounded.Headphones,
+                        title = "Auto-Pause Media (Call-Safe)",
+                        subtitle = "Pauses music/reels on shields; never touches calls",
+                        checked = settings.autoPauseMediaEnabled,
+                        onCheckedChange = viewModel::setAutoPauseMediaEnabled
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    HealthToggleRow(
+                        icon = Icons.Rounded.TouchApp,
+                        title = "Auto Force-Exit (Strict Normal)",
+                        subtitle = if (settings.normalModeAutoForceExit) "5s countdown → auto-exit" else "Manual 'Close & Study'",
+                        checked = settings.normalModeAutoForceExit,
+                        onCheckedChange = viewModel::setNormalModeAutoForceExit
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    HealthToggleRow(Icons.Rounded.RemoveRedEye, "20-20-20 Eye Rule", "Gentle eye break every 20m", settings.eyeCareEnabled) {
+                        viewModel.setEyeCareEnabled(context, it)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    HealthToggleRow(
+                        icon = Icons.Rounded.RemoveRedEye,
+                        title = "Eye Rest: Tracked Apps & Study Only",
+                        subtitle = if (settings.eyeRestTrackedAppsOnly) "Default — stops spam during normal use" else "All active screen time",
+                        checked = settings.eyeRestTrackedAppsOnly,
+                        onCheckedChange = viewModel::setEyeRestTrackedAppsOnly
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    HealthToggleRow(Icons.Rounded.TouchApp, "Intentional Launch Prompt", "Ask 5m / 10m / 15m on app open", settings.intentionalLaunchEnabled, viewModel::setIntentionalLaunchEnabled)
+                    Spacer(Modifier.height(6.dp))
+                    HealthToggleRow(Icons.Rounded.Bedtime, "Bedtime Wind-Down", "Starts ${windDownStart.format(timeFormatter)}", settings.bedtimeGuardEnabled) {
+                        viewModel.setBedtimeGuard(context, it, settings.bedtimeHour, settings.bedtimeMinute)
+                    }
+                    TextButton(
+                        onClick = {
+                            TimePickerDialog(
+                                context,
+                                { _, h, m -> viewModel.setBedtimeGuard(context, settings.bedtimeGuardEnabled, h, m) },
+                                settings.bedtimeHour,
+                                settings.bedtimeMinute,
+                                false
+                            ).show()
+                        }
+                    ) { Text("Target Bedtime: ${bedtime.format(timeFormatter)} — Change") }
+                }
+            }
+        }
+
+        // CARD 3 — Ear Health (60/60) (Auto-expands when headphones connected; 1-line status when unplugged)
+        item(key = "card_ear_health_header") {
+            val earSub = if (uiState.audioSnapshot.isHeadphonesConnected) {
+                "${uiState.audioSnapshot.deviceName} · ${uiState.audioSnapshot.volumePercent}% vol"
+            } else {
+                "No headphones connected · Cap ${settings.safeVolumeCapPercent}%"
+            }
+            CollapsibleGuardHeader(
+                icon = Icons.Rounded.Headphones,
+                title = "Ear Health (60/60)",
+                subtitle = earSub,
+                expanded = expandEarHealth,
+                onToggle = { expandEarHealth = !expandEarHealth }
+            )
+        }
+
+        if (expandEarHealth) {
+            item(key = "ear_health_body") {
+                TonalCard {
+                    if (uiState.audioSnapshot.isHeadphonesConnected) {
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            HeadphoneSafeMeter(volumePercent = uiState.audioSnapshot.volumePercent)
+                        }
+                        val earMin = (uiState.earToday.totalListeningSeconds / 60L).toInt()
+                        Text(
+                            text = "${uiState.audioSnapshot.deviceName} · ${if (uiState.audioSnapshot.isAudioPlaying) "Playing" else "Silent"} · ${earMin}m today · ${uiState.audioSnapshot.continuousListeningMinutes}m continuous",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(Modifier.height(10.dp))
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "${uiState.audioSnapshot.volumePercent}%",
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        color = when {
-                            uiState.audioSnapshot.volumePercent >= 80 -> MaterialTheme.colorScheme.error
-                            uiState.audioSnapshot.volumePercent >= 61 -> MaterialTheme.colorScheme.tertiary
-                            else -> MaterialTheme.colorScheme.primary
-                        }
+                    HealthToggleRow(Icons.Rounded.Timer, "60/60 Ear Rule Guard", "Rest break after 60m continuous", settings.earGuardEnabled, viewModel::setEarGuardEnabled)
+                    Spacer(Modifier.height(6.dp))
+                    HealthToggleRow(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.VolumeDown, "Auto-Safe Volume Limiter", "Headphone cap: ${settings.safeVolumeCapPercent}%", settings.autoSafeVolumeEnabled, viewModel::setAutoSafeVolumeEnabled)
+                    Spacer(Modifier.height(2.dp))
+                    com.focusguard.app.ui.components.SlimPercentSlider(
+                        valuePercent = settings.safeVolumeCapPercent,
+                        range = 40f..85f,
+                        onValueChangePercent = viewModel::setSafeVolumeCapPercent
                     )
-                }
-
-                Spacer(Modifier.height(6.dp))
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    HeadphoneSafeMeter(volumePercent = uiState.audioSnapshot.volumePercent)
-                }
-
-                val earMin = (uiState.earToday.totalListeningSeconds / 60L).toInt()
-                Text(
-                    text = "${uiState.audioSnapshot.deviceName} · ${if (uiState.audioSnapshot.isAudioPlaying) "Playing" else "Silent"} · ${earMin}m today · ${uiState.audioSnapshot.continuousListeningMinutes}m continuous",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(Modifier.height(10.dp))
-                HealthToggleRow(Icons.Rounded.Timer, "60/60 Ear Rule Guard", "Rest break after 60m continuous", settings.earGuardEnabled, viewModel::setEarGuardEnabled)
-                Spacer(Modifier.height(6.dp))
-                HealthToggleRow(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.VolumeDown, "Auto-Safe Volume Limiter", "Headphone cap: ${settings.safeVolumeCapPercent}%", settings.autoSafeVolumeEnabled, viewModel::setAutoSafeVolumeEnabled)
-                Spacer(Modifier.height(2.dp))
-                com.focusguard.app.ui.components.SlimPercentSlider(
-                    valuePercent = settings.safeVolumeCapPercent,
-                    range = 40f..85f,
-                    onValueChangePercent = viewModel::setSafeVolumeCapPercent
-                )
-                Spacer(Modifier.height(4.dp))
-                HealthToggleRow(Icons.Rounded.Lock, "Strict Volume Lock", "Blocks Volume-Up key above cap (requires Accessibility)", settings.strictVolumeLockEnabled, viewModel::setStrictVolumeLockEnabled)
-                Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.Speaker, "Apply Cap to Built-in Speaker", "Default off — headphones & earbuds only", settings.applyCapToSpeaker, viewModel::setApplyCapToSpeaker)
-                Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.WarningAmber, "Extreme Ear Guard", "Warn instantly at ≥80%", settings.extremeEarGuardEnabled, viewModel::setExtremeEarGuardEnabled)
-                Spacer(Modifier.height(6.dp))
-                HealthToggleRow(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.VolumeOff, "Force 10-Min Ear Rest Cutoff", "Audio Kill Switch on overuse", settings.forceEarRestCooldownEnabled, viewModel::setForceEarRestCooldownEnabled)
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = { PermissionHelper.launchSafely(context, PermissionHelper.bluetoothSettingsIntent()) },
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Bluetooth Settings", maxLines = 1, softWrap = false)
-                }
-            }
-        }
-
-        // Normal Mode Force-Exit & Screen Health Rules
-        item {
-            TonalCard {
-                Text("Normal Mode Shield & Health", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Overlay Backdrop Behind Green Alert Card",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(6.dp))
-                val backdropEntries = com.focusguard.app.core.prefs.OverlayBackdropStyle.entries
-                com.focusguard.app.ui.components.SegmentedPillBar(
-                    labels = listOf("Pine", "Soft Dim", "Amber"),
-                    selectedIndex = backdropEntries.indexOf(settings.overlayBackdropStyle).coerceAtLeast(0),
-                    onSelect = { idx -> viewModel.setOverlayBackdropStyle(backdropEntries[idx]) }
-                )
-                Spacer(Modifier.height(10.dp))
-                HealthToggleRow(
-                    icon = Icons.Rounded.TouchApp,
-                    title = "Auto Force-Exit (Strict Normal)",
-                    subtitle = if (settings.normalModeAutoForceExit) "5s countdown → auto-exit to FocusGuard" else "Manual 'Close & Study Now' + 10s snooze wait",
-                    checked = settings.normalModeAutoForceExit,
-                    onCheckedChange = viewModel::setNormalModeAutoForceExit
-                )
-                Spacer(Modifier.height(6.dp))
-                HealthToggleRow(
-                    icon = Icons.Rounded.RemoveRedEye,
-                    title = "10s Pre-Shield Border Glow",
-                    subtitle = "Subtle non-blocking cue before shield drops",
-                    checked = settings.softRedTintWarningEnabled,
-                    onCheckedChange = viewModel::setSoftRedTintWarningEnabled
-                )
-                Spacer(Modifier.height(6.dp))
-                HealthToggleRow(
-                    icon = Icons.Rounded.Headphones,
-                    title = "Auto-Pause Media (Call-Safe)",
-                    subtitle = "Pauses music/reels on shields; never touches calls",
-                    checked = settings.autoPauseMediaEnabled,
-                    onCheckedChange = viewModel::setAutoPauseMediaEnabled
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Daily Recreational Budget", style = MaterialTheme.typography.titleSmall)
-                    Text("${settings.dailyRecreationalBudgetMinutes} min", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                }
-                Slider(
-                    value = settings.dailyRecreationalBudgetMinutes.toFloat(),
-                    onValueChange = { viewModel.setDailyBudget((it / 5).toInt() * 5) },
-                    valueRange = 30f..180f,
-                    track = { sliderState ->
-                        SliderDefaults.Track(
-                            sliderState = sliderState,
-                            drawStopIndicator = {},
-                            thumbTrackGapSize = 0.dp
-                        )
-                    }
-                )
-                HealthToggleRow(Icons.Rounded.TouchApp, "Study-to-Unlock Mode", "Earn ${settings.studyEarnBreakMinutes}m break per ${settings.studyEarnFocusMinutes}m study", settings.studyToUnlockEnabled, viewModel::setStudyToUnlockEnabled)
-                Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.RemoveRedEye, "20-20-20 Eye Rule", "Gentle eye break every 20m", settings.eyeCareEnabled) {
-                    viewModel.setEyeCareEnabled(context, it)
-                }
-                Spacer(Modifier.height(6.dp))
-                HealthToggleRow(
-                    icon = Icons.Rounded.RemoveRedEye,
-                    title = "Eye Rest: Tracked Apps & Study Only",
-                    subtitle = if (settings.eyeRestTrackedAppsOnly) "Default — stops spam during normal use" else "All active screen time",
-                    checked = settings.eyeRestTrackedAppsOnly,
-                    onCheckedChange = viewModel::setEyeRestTrackedAppsOnly
-                )
-                Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.TouchApp, "Intentional Launch Prompt", "Ask 5m / 10m / 15m on app open", settings.intentionalLaunchEnabled, viewModel::setIntentionalLaunchEnabled)
-                Spacer(Modifier.height(6.dp))
-                HealthToggleRow(Icons.Rounded.Bedtime, "Bedtime Wind-Down", "Starts ${windDownStart.format(timeFormatter)}", settings.bedtimeGuardEnabled) {
-                    viewModel.setBedtimeGuard(context, it, settings.bedtimeHour, settings.bedtimeMinute)
-                }
-                TextButton(
-                    onClick = {
-                        TimePickerDialog(
-                            context,
-                            { _, h, m -> viewModel.setBedtimeGuard(context, settings.bedtimeGuardEnabled, h, m) },
-                            settings.bedtimeHour,
-                            settings.bedtimeMinute,
-                            false
-                        ).show()
-                    }
-                ) { Text("Target Bedtime: ${bedtime.format(timeFormatter)} — Change") }
-            }
-        }
-
-        // Tracked Distraction Apps with REAL PackageManager icons
-        item {
-            Column(
-                modifier = Modifier.padding(top = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Tracked Apps",
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.height(4.dp))
+                    HealthToggleRow(Icons.Rounded.Lock, "Strict Volume Lock", "Blocks Volume-Up key above cap (requires Accessibility)", settings.strictVolumeLockEnabled, viewModel::setStrictVolumeLockEnabled)
+                    Spacer(Modifier.height(6.dp))
+                    HealthToggleRow(Icons.Rounded.Speaker, "Apply Cap to Built-in Speaker", "Default off — headphones & earbuds only", settings.applyCapToSpeaker, viewModel::setApplyCapToSpeaker)
+                    Spacer(Modifier.height(6.dp))
+                    HealthToggleRow(Icons.Rounded.WarningAmber, "Extreme Ear Guard", "Warn instantly at ≥80%", settings.extremeEarGuardEnabled, viewModel::setExtremeEarGuardEnabled)
+                    Spacer(Modifier.height(6.dp))
+                    HealthToggleRow(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.VolumeOff, "Force 10-Min Ear Rest Cutoff", "Audio Kill Switch on overuse", settings.forceEarRestCooldownEnabled, viewModel::setForceEarRestCooldownEnabled)
+                    Spacer(Modifier.height(10.dp))
                     OutlinedButton(
-                        onClick = { viewModel.scanInstalledApps(context) },
-                        enabled = !uiState.isScanningApps,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        onClick = { PermissionHelper.launchSafely(context, PermissionHelper.bluetoothSettingsIntent()) },
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        if (uiState.isScanningApps) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Scan Apps", maxLines = 1, softWrap = false)
+                        Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Bluetooth Settings", maxLines = 1, softWrap = false)
                     }
                 }
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = viewModel::onSearchChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Filter apps...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (uiState.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.onSearchChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp)
-                )
             }
         }
 
-        items(
-            items = uiState.installedApps.ifEmpty { uiState.apps },
-            key = { it.packageName },
-            contentType = { "tracked_app" }
-        ) { app ->
-            TrackedAppCard(
-                app = app,
-                isWhitelisted = app.packageName in settings.whitelistedStudyApps,
-                onToggle = { enabled -> viewModel.toggleDistractionApp(app, enabled) },
-                onClick = { editingApp = app }
+        // CARD 4 — Extreme Mode & Focus Pass (Collapsible)
+        item(key = "card_extreme_header") {
+            val extremeActive = settings.extremeModeActive && settings.extremeModeEndsAtMillis > nowMs
+            CollapsibleGuardHeader(
+                icon = Icons.Rounded.Lock,
+                title = "Extreme Mode & Focus Pass",
+                subtitle = if (extremeActive) "Extreme Lock ACTIVE" else "Optional strict lock, Study-to-Unlock & diagnostics",
+                expanded = expandExtremePass,
+                onToggle = { expandExtremePass = !expandExtremePass }
             )
         }
 
-        if (uiState.uninstalledApps.isNotEmpty()) {
-            item(key = "uninstalled_header", contentType = "section_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .clickable { showUninstalled = !showUninstalled }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Not installed (${uiState.uninstalledApps.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = if (showUninstalled) "Hide" else "Show",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+        if (expandExtremePass) {
+            item(key = "study_pass_quick") {
+                TonalCard {
+                    Text("Quick Pass & Rewards", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(8.dp))
+                    HealthToggleRow(Icons.Rounded.TouchApp, "Study-to-Unlock Mode", "Earn ${settings.studyEarnBreakMinutes}m break per ${settings.studyEarnFocusMinutes}m study", settings.studyToUnlockEnabled, viewModel::setStudyToUnlockEnabled)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { viewModel.toggleGlobalPausePopups(true, durationMinutes = 15) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Need App for Study (15m Pass)", maxLines = 1, softWrap = false)
+                    }
                 }
             }
-            if (showUninstalled) {
-                items(
-                    items = uiState.uninstalledApps,
-                    key = { "u_${it.packageName}" },
-                    contentType = { "uninstalled_app" }
-                ) { app ->
-                    TrackedAppCard(
-                        app = app,
-                        isWhitelisted = app.packageName in settings.whitelistedStudyApps,
-                        onToggle = { enabled -> viewModel.toggleDistractionApp(app, enabled) },
-                        onClick = { editingApp = app }
-                    )
-                }
-            }
-        }
 
-        item(key = "diagnostics_btn", contentType = "footer") {
-            OutlinedButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Open System Health, Diagnostics & Test Bench")
+            item(key = "extreme_mode_section") {
+                ExtremeModeSection(
+                    settings = settings,
+                    permissions = permissions,
+                    notes = uiState.allNotes,
+                    onActivate = { mins, method, antiBypass, audioKill ->
+                        viewModel.activateExtremeMode(context, mins, method, antiBypass, audioKill)
+                    },
+                    onUnlockConfirmed = viewModel::deactivateExtremeMode,
+                    onPermissionsChanged = { permissions = PermissionHelper.checkAll(context) }
+                )
+            }
+
+            item(key = "diagnostics_btn", contentType = "footer") {
+                OutlinedButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Open System Health, Diagnostics & Test Bench")
+                }
             }
         }
     }
@@ -703,3 +779,67 @@ private fun AppLimitEditorDialog(
         }
     )
 }
+
+@Composable
+private fun CollapsibleGuardHeader(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    TonalCard(cornerRadius = 20.dp, contentPadding = 16.dp, onClick = onToggle) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (expanded) "Hide" else "Open",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+

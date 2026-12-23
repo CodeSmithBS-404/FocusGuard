@@ -35,10 +35,10 @@ object InstalledAppsHelper {
                         packageName = pkg,
                         appName = label,
                         isDistractionApp = highlighted,
-                        softLimitMinutes = 10,
-                        hardLimitMinutes = 15,
-                        dailyCapMinutes = 30,
-                        cooldownMinutes = 3,
+                        softLimitMinutes = 20,
+                        hardLimitMinutes = 30,
+                        dailyCapMinutes = 90,
+                        cooldownMinutes = 5,
                         isPreHighlighted = highlighted
                     )
                 }

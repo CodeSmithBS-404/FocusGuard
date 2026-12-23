@@ -76,6 +76,10 @@ class TodayActivityDeltaState(
     var activeStartMillis: Long = 0L
     // Tracks last package resumed/exited so intra-app activity-to-activity jumps never inflate openCount
     var lastMeaningfulPackage: String? = null
+    // Tracks exact last processed event timestamp to prevent overlapping delta scans from double-counting
+    var lastProcessedEventMillis: Long = 0L
+    // Tracks last committed end timestamp per package to merge sub-15s micro-flickers/transient overlays
+    val lastExitMillisByPackage = mutableMapOf<String, Long>()
 }
 
 /**
@@ -83,10 +87,12 @@ class TodayActivityDeltaState(
  * - Calculates exact today (00:00 -> now) and compares against yesterday's SAME time-of-day
  * - Counts phone unlocks/pickups (KEYGUARD_HIDDEN)
  * - Counts genuine App Opens (package switches or post-screen-off/unlock resumes only,
- *   ignoring intra-app activity-to-activity transitions)
+ *   ignoring intra-app activity-to-activity transitions, transient overlays, and overlapping deltas)
  * - Supports both full aggregate() and incremental mergeDelta()
  */
 object TodayActivityAggregator {
+
+    private const val OPEN_DEBOUNCE_MILLIS = 15_000L
 
     private val socialHints = setOf(
         "instagram", "snapchat", "reddit", "twitter", "facebook", "whatsapp",
@@ -162,7 +168,7 @@ object TodayActivityAggregator {
     }
 
     /**
-     * Merges strictly new raw events (timestamp >= state.lastScannedTimestampMillis) into state.
+     * Merges strictly new raw events (timestamp > state.lastProcessedEventMillis) into state.
      * Does NOT close the currently open session so subsequent deltas continue accurately.
      */
     fun mergeDelta(
@@ -174,23 +180,31 @@ object TodayActivityAggregator {
         ignoredPackages: Set<String>,
         whitelistedStudyApps: Set<String> = emptySet()
     ) {
+        val minTs = maxOf(state.todayStartMillis, state.lastProcessedEventMillis)
         val sorted = newEvents
-            .filter { it.timestampMillis in state.todayStartMillis..nowMillis }
+            .filter { it.timestampMillis in minTs..nowMillis }
+            .filter { it.timestampMillis > state.lastProcessedEventMillis || state.lastProcessedEventMillis == 0L }
             .sortedBy { it.timestampMillis }
+
+        fun isTransientSystemPkg(pkg: String): Boolean =
+            pkg == "com.android.systemui" || pkg == ownPackageName
 
         fun commitInterval(pkg: String, rawStart: Long, rawEnd: Long) {
             if (pkg.isBlank() || pkg in ignoredPackages) return
-            val tStart = maxOf(rawStart, state.todayStartMillis)
+            val lastExit = state.lastExitMillisByPackage[pkg] ?: 0L
+            val dedupStart = maxOf(rawStart, state.todayStartMillis, lastExit)
             val effectiveEnd = minOf(rawEnd, nowMillis, rawStart + 6 * 3600_000L)
-            if (effectiveEnd <= tStart) return
-            val durationSec = (effectiveEnd - tStart) / 1000L
+            if (effectiveEnd <= dedupStart) return
+            val durationSec = (effectiveEnd - dedupStart) / 1000L
             if (durationSec <= 0L) return
+
+            state.lastExitMillisByPackage[pkg] = effectiveEnd
 
             if (pkg != ownPackageName) {
                 state.todayScreenSeconds += durationSec
                 state.perAppSeconds[pkg] = (state.perAppSeconds[pkg] ?: 0L) + durationSec
 
-                var cursor = tStart
+                var cursor = dedupStart
                 while (cursor < effectiveEnd) {
                     val zdt = Instant.ofEpochMilli(cursor).atZone(zoneId)
                     val nextHour = zdt.truncatedTo(ChronoUnit.HOURS).plusHours(1).toInstant().toEpochMilli()
@@ -207,7 +221,7 @@ object TodayActivityAggregator {
             state.rawSessions.add(
                 ActivitySessionEntry(
                     packageName = pkg,
-                    startMillis = tStart,
+                    startMillis = dedupStart,
                     endMillis = effectiveEnd,
                     durationSeconds = durationSec,
                     category = cat
@@ -215,10 +229,12 @@ object TodayActivityAggregator {
             )
         }
 
-        fun recordOpenIfTransition(pkg: String) {
+        fun recordOpenIfTransition(pkg: String, eventMillis: Long) {
             if (pkg.isBlank() || pkg in ignoredPackages || pkg == ownPackageName) return
-            // Only count an app open when switching from a DIFFERENT package or after screen-off/unlock
-            if (state.lastMeaningfulPackage != pkg) {
+            val lastExit = state.lastExitMillisByPackage[pkg] ?: 0L
+            val isQuickBounce = lastExit > 0L && (eventMillis - lastExit) in 0L..OPEN_DEBOUNCE_MILLIS
+            // Only count an app open when switching from a DIFFERENT non-ignored package and not bouncing from an overlay
+            if (state.lastMeaningfulPackage != pkg && !isQuickBounce) {
                 state.perAppOpens[pkg] = (state.perAppOpens[pkg] ?: 0) + 1
             }
             state.lastMeaningfulPackage = pkg
@@ -240,23 +256,22 @@ object TodayActivityAggregator {
                             state.activePackage = pkg
                             state.activeStartMillis = event.timestampMillis
                             if (pkg in ignoredPackages || pkg == ownPackageName) {
-                                // Only reset on leaving to launcher/home/other app — ignore transient systemui shade overlays
-                                if (pkg != "com.android.systemui") {
+                                if (!isTransientSystemPkg(pkg)) {
                                     state.lastMeaningfulPackage = null
                                 }
                             } else {
-                                recordOpenIfTransition(pkg)
+                                recordOpenIfTransition(pkg, event.timestampMillis)
                             }
                         }
                     } else {
                         state.activePackage = pkg
                         state.activeStartMillis = event.timestampMillis
                         if (pkg in ignoredPackages || pkg == ownPackageName) {
-                            if (pkg != "com.android.systemui") {
+                            if (!isTransientSystemPkg(pkg)) {
                                 state.lastMeaningfulPackage = null
                             }
                         } else {
-                            recordOpenIfTransition(pkg)
+                            recordOpenIfTransition(pkg, event.timestampMillis)
                         }
                     }
                 }
@@ -282,6 +297,9 @@ object TodayActivityAggregator {
             }
             if (event.timestampMillis > state.lastScannedTimestampMillis) {
                 state.lastScannedTimestampMillis = event.timestampMillis
+            }
+            if (event.timestampMillis > state.lastProcessedEventMillis) {
+                state.lastProcessedEventMillis = event.timestampMillis
             }
         }
 

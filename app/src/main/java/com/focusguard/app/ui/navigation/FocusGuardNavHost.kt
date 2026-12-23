@@ -86,7 +86,8 @@ fun FocusGuardNavHost(
                     tonalElevation = 0.dp
                 ) {
                     bottomNavDestinations.forEach { dest ->
-                        val selected = currentRoute == dest.route.route
+                        val selected = currentRoute == dest.route.route ||
+                            (dest.route == NavRoute.Study && currentRoute == NavRoute.Notes.route)
                         NavigationBarItem(
                             selected = selected,
                             onClick = {

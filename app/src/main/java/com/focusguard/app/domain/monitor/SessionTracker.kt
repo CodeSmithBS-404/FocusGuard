@@ -7,6 +7,7 @@ data class AppSessionState(
     val softNudgeShown: Boolean = false,
     val hardInterventionShown: Boolean = false,
     val snoozedUntilMillis: Long = 0L,
+    val lastPopupShownMillis: Long = 0L,
     val reentryLockedUntilMillis: Long = 0L,
     val intendedLimitSeconds: Long? = null,
     val launchPromptShown: Boolean = false
@@ -87,6 +88,11 @@ class SessionTracker {
         return ((until - nowMillis) / 1000L).coerceAtLeast(0L)
     }
 
+    fun isSnoozed(packageName: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val until = sessions[packageName]?.snoozedUntilMillis ?: 0L
+        return nowMillis < until
+    }
+
     fun onDistractionForeground(
         packageName: String,
         nowMillis: Long,
@@ -96,7 +102,8 @@ class SessionTracker {
         dailyCapMinutes: Int,
         todayTotalSeconds: Long,
         cooldownMinutes: Int,
-        intentionalLaunchEnabled: Boolean
+        intentionalLaunchEnabled: Boolean,
+        minPopupGapMinutes: Int = 15
     ): MonitorAction {
         val existing = sessions[packageName]
 
@@ -114,7 +121,10 @@ class SessionTracker {
             AppSessionState(
                 packageName = packageName,
                 elapsedSeconds = deltaSeconds.coerceAtLeast(0L),
-                lastSeenMillis = nowMillis
+                lastSeenMillis = nowMillis,
+                // Preserve active snooze/study-pass and popup gap across brief app switches
+                snoozedUntilMillis = existing?.snoozedUntilMillis ?: 0L,
+                lastPopupShownMillis = existing?.lastPopupShownMillis ?: 0L
             )
         } else {
             existing!!.copy(
@@ -125,13 +135,21 @@ class SessionTracker {
         }
         sessions[packageName] = state
 
-        if (isNewSession && intentionalLaunchEnabled && !state.launchPromptShown) {
-            sessions[packageName] = state.copy(launchPromptShown = true)
-            return MonitorAction.ShowIntentionalLaunch(packageName)
-        }
-
         if (nowMillis < state.snoozedUntilMillis) {
             return MonitorAction.None
+        }
+
+        val minGapMillis = minPopupGapMinutes.coerceAtLeast(0) * 60_000L
+        if (state.lastPopupShownMillis > 0L && (nowMillis - state.lastPopupShownMillis) < minGapMillis) {
+            return MonitorAction.None
+        }
+
+        if (isNewSession && intentionalLaunchEnabled && !state.launchPromptShown) {
+            sessions[packageName] = state.copy(
+                launchPromptShown = true,
+                lastPopupShownMillis = nowMillis
+            )
+            return MonitorAction.ShowIntentionalLaunch(packageName)
         }
 
         val elapsedMinutes = (state.elapsedSeconds / 60L).toInt()
@@ -141,7 +159,11 @@ class SessionTracker {
         val dailyCapSec = dailyCapMinutes.coerceAtLeast(1) * 60L
 
         if (todayTotalSeconds >= dailyCapSec && !state.hardInterventionShown) {
-            sessions[packageName] = state.copy(hardInterventionShown = true, softNudgeShown = true)
+            sessions[packageName] = state.copy(
+                hardInterventionShown = true,
+                softNudgeShown = true,
+                lastPopupShownMillis = nowMillis
+            )
             return MonitorAction.ShowHardIntervention(
                 packageName = packageName,
                 elapsedMinutes = elapsedMinutes.coerceAtLeast(1),
@@ -150,7 +172,11 @@ class SessionTracker {
         }
 
         if (state.elapsedSeconds >= effectiveHardSec && !state.hardInterventionShown) {
-            sessions[packageName] = state.copy(hardInterventionShown = true, softNudgeShown = true)
+            sessions[packageName] = state.copy(
+                hardInterventionShown = true,
+                softNudgeShown = true,
+                lastPopupShownMillis = nowMillis
+            )
             return MonitorAction.ShowHardIntervention(
                 packageName = packageName,
                 elapsedMinutes = elapsedMinutes.coerceAtLeast(1),
@@ -159,7 +185,10 @@ class SessionTracker {
         }
 
         if (state.elapsedSeconds >= softSec && !state.softNudgeShown) {
-            sessions[packageName] = state.copy(softNudgeShown = true)
+            sessions[packageName] = state.copy(
+                softNudgeShown = true,
+                lastPopupShownMillis = nowMillis
+            )
             return MonitorAction.ShowSoftNudge(
                 packageName = packageName,
                 elapsedMinutes = elapsedMinutes.coerceAtLeast(1)
@@ -172,13 +201,19 @@ class SessionTracker {
     fun getElapsedSeconds(packageName: String): Long =
         sessions[packageName]?.elapsedSeconds ?: 0L
 
-    fun snooze(packageName: String, durationMinutes: Int = 5, nowMillis: Long = System.currentTimeMillis()) {
+    fun snooze(packageName: String, durationMinutes: Int = 10, nowMillis: Long = System.currentTimeMillis()) {
         val current = sessions[packageName] ?: AppSessionState(packageName, lastSeenMillis = nowMillis)
         sessions[packageName] = current.copy(
-            snoozedUntilMillis = nowMillis + durationMinutes * 60_000L,
+            snoozedUntilMillis = nowMillis + durationMinutes.coerceAtLeast(1) * 60_000L,
+            lastPopupShownMillis = nowMillis,
             reentryLockedUntilMillis = 0L,
-            hardInterventionShown = false
+            hardInterventionShown = false,
+            softNudgeShown = false
         )
+    }
+
+    fun grantStudyPass(packageName: String, durationMinutes: Int = 15, nowMillis: Long = System.currentTimeMillis()) {
+        snooze(packageName, durationMinutes = durationMinutes, nowMillis = nowMillis)
     }
 
     fun setIntendedLimit(packageName: String, limitMinutes: Int) {

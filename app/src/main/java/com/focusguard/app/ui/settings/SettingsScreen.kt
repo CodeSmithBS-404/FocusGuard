@@ -421,6 +421,9 @@ fun SettingsScreen(
                 }
             }
 
+            // 1-Tap Full Self-Check Checklist
+            FullSelfCheckCard(container = container)
+
             // Live System Health & Test Bench
             SystemDiagnosticsCard(
                 container = container,

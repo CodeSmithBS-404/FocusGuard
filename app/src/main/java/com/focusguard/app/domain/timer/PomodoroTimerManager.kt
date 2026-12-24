@@ -631,6 +631,23 @@ class PomodoroTimerManager(
                     val weekFields = java.time.temporal.WeekFields.ISO
                     val weekKey = "${nowDate.get(weekFields.weekBasedYear())}-W${nowDate.get(weekFields.weekOfWeekBasedYear())}"
                     preferencesRepository.recordStudyStreak(today, yesterday, twoDaysAgo, weekKey)
+                    val app = context.applicationContext as? com.focusguard.app.FocusGuardApplication
+                    if (app != null) {
+                        val nowHour = java.time.LocalTime.now().hour
+                        app.container.neuralEngine.trainOnline(
+                            features = com.focusguard.app.domain.neural.NeuralFeatures(
+                                hourOfDay = nowHour,
+                                isWeekend = nowDate.dayOfWeek == java.time.DayOfWeek.SATURDAY ||
+                                    nowDate.dayOfWeek == java.time.DayOfWeek.SUNDAY,
+                                studyMinutesToday = (safeDuration / 60f).coerceAtLeast(5f),
+                                historicalRelapseRateAtHour = app.container.neuralEngine.getHistoricalRelapseRate(nowHour)
+                            ),
+                            didRelapse = false,
+                            strategyUsed = com.focusguard.app.domain.neural.InterventionStrategy.PINNED_NOTE_RECALL,
+                            strategyRewardPositive = true
+                        )
+                        preferencesRepository.setNeuralWeightsJson(app.container.neuralEngine.exportToJson())
+                    }
                 }
                 FocusGuardWidgetProvider.refreshAll(context)
             }

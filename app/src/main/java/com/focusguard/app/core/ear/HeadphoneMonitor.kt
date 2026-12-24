@@ -114,11 +114,20 @@ class HeadphoneMonitor(private val context: Context) {
         }
     }
 
+    private var lastObservedMusicIndex: Int = -1
+
     private val volumeObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
-            // Observer strictly refreshes passive UI state — NEVER clamps or fires toasts in a loop
             if (volumeGuardPolicy.shouldIgnoreVolumeCallback(SystemClock.elapsedRealtime())) return
-            refreshState(enforceVolumeRules = false, allowToast = false)
+            val cur = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(-1)
+            val increased = lastObservedMusicIndex in 0 until cur
+            lastObservedMusicIndex = cur
+            if (increased && shouldClampNow(isCallOrVoiceActiveNow(), isHeadphoneAudioRoutedNow())) {
+                // Silent clamp fallback for Android 14–16 OEMs that delay VOLUME_CHANGED_ACTION
+                refreshState(enforceVolumeRules = true, allowToast = false)
+            } else {
+                refreshState(enforceVolumeRules = false, allowToast = false)
+            }
         }
     }
 
@@ -163,12 +172,22 @@ class HeadphoneMonitor(private val context: Context) {
             return
         }
         val routed = isHeadphoneAudioRoutedNow()
-        if (!routed && !applyCapToSpeaker && !killSwitchActive) {
+        if (!shouldClampNow(isCallOrVoiceActiveNow(), routed) && !killSwitchActive) {
             refreshState(enforceVolumeRules = false, allowToast = false)
             return
         }
         refreshState(enforceVolumeRules = true, allowToast = true)
     }
+
+    fun shouldClampNow(
+        callActive: Boolean = isCallOrVoiceActiveNow(),
+        headphonesConnected: Boolean = isHeadphoneAudioRoutedNow()
+    ): Boolean = VolumeCeilingMath.shouldClampNow(
+        limiterEnabled = autoSafeVolumeEnabled,
+        isHeadphonesConnected = headphonesConnected,
+        applyCapToSpeaker = applyCapToSpeaker,
+        isCallActive = callActive
+    )
 
     fun start() {
         if (registered) return
@@ -265,12 +284,12 @@ class HeadphoneMonitor(private val context: Context) {
 
     /**
      * Called directly from FocusAccessibilityService.onKeyEvent(KEYCODE_VOLUME_UP).
-     * Returns true to consume the hardware key event strictly when headphones are actively routed.
+     * Returns true to consume the hardware key event whenever strictVolumeLock && shouldClampNow.
      */
     fun interceptVolumeUpKeyIfNeeded(): Boolean {
         val callActive = isCallOrVoiceActiveNow()
         val connected = isHeadphoneAudioRoutedNow()
-        if (!connected && !applyCapToSpeaker) return false
+        if (!shouldClampNow(callActive, connected)) return false
         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
         val shouldBlock = VolumeCeilingMath.shouldInterceptVolumeUpKey(
@@ -280,16 +299,47 @@ class HeadphoneMonitor(private val context: Context) {
             isHeadphonesConnected = connected,
             strictVolumeLockEnabled = strictVolumeLockEnabled,
             autoSafeVolumeEnabled = autoSafeVolumeEnabled,
-            isCallActive = callActive
+            isCallActive = callActive,
+            applyCapToSpeaker = applyCapToSpeaker
         )
         if (shouldBlock) {
             val ceiling = VolumeCeilingMath.maxAllowedIndex(maxVol, currentCapPercent)
             if (curVol > ceiling) {
                 clampStreamMusicTo(ceiling, showUi = false)
+                scheduleSingleRecheck(ceiling)
             }
             return true
         }
         return false
+    }
+
+    /**
+     * Used by the "Test Cap" button in Guard > Ear Health to immediately enforce and report live state.
+     */
+    fun testAndEnforceCapNow(): String {
+        val snap = refreshState(enforceVolumeRules = true, allowToast = false)
+        val active = shouldClampNow(snap.isCallActive, snap.isHeadphonesConnected)
+        return when {
+            snap.isCallActive -> "Call active — Call-Safe Guard skipped clamping."
+            !autoSafeVolumeEnabled -> "Limiter is OFF. Turn on Auto-Safe Volume Limiter first."
+            !active -> "Output is ${snap.deviceName} (speaker cap OFF) — connect earbuds or enable Speaker Cap."
+            else -> "Active on ${snap.deviceName} · Vol ${snap.volumePercent}% (Cap ${currentCapPercent}%)"
+        }
+    }
+
+    private fun scheduleSingleRecheck(targetVol: Int) {
+        delayedRecheckRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            delayedRecheckRunnable = null
+            if (!isCallOrVoiceActiveNow() && shouldClampNow()) {
+                val cur = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
+                if (cur > targetVol) {
+                    clampStreamMusicTo(targetVol, showUi = false)
+                }
+            }
+        }
+        delayedRecheckRunnable = r
+        mainHandler.postDelayed(r, 180L)
     }
 
     fun updateContinuousMinutes(minutes: Int) {
@@ -339,6 +389,7 @@ class HeadphoneMonitor(private val context: Context) {
 
         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        lastObservedMusicIndex = curVol
         var pct = ((curVol.toFloat() / maxVol.toFloat()) * 100f).toInt().coerceIn(0, 100)
 
         if (callActive) {
@@ -354,13 +405,13 @@ class HeadphoneMonitor(private val context: Context) {
                 if (allowToast) showRateLimitedToast("Extreme Audio Lock active — media muted")
             }
         } else if (enforceVolumeRules &&
-            connected &&
+            shouldClampNow(callActive = false, headphonesConnected = connected) &&
             !volumeGuardPolicy.shouldIgnoreVolumeCallback(SystemClock.elapsedRealtime()) &&
             VolumeCeilingMath.shouldClamp(
                 currentVolumeIndex = curVol,
                 maxStreamVolume = maxVol,
                 capPercent = currentCapPercent,
-                isHeadphonesConnected = true,
+                isHeadphonesConnected = connected,
                 applyCapToSpeaker = applyCapToSpeaker,
                 autoSafeVolumeEnabled = autoSafeVolumeEnabled,
                 isCallActive = false
@@ -368,10 +419,12 @@ class HeadphoneMonitor(private val context: Context) {
         ) {
             val targetVol = VolumeCeilingMath.maxAllowedIndex(maxVol, currentCapPercent)
             if (curVol > targetVol) {
-                // flags = 0 + 1000ms suppression strictly prevents self-triggering loops
+                // flags = 0 + 700ms suppression + 180ms single BT lag recheck prevents loops & bypass
                 clampStreamMusicTo(targetVol, showUi = false)
+                scheduleSingleRecheck(targetVol)
+                lastObservedMusicIndex = targetVol
                 pct = ((targetVol.toFloat() / maxVol.toFloat()) * 100f).toInt().coerceIn(0, 100)
-                if (allowToast) showRateLimitedToast("Safe Ear Cap · $currentCapPercent% Max")
+                if (allowToast) showRateLimitedToast("Safe Volume Cap · $currentCapPercent% Max")
             }
         }
 

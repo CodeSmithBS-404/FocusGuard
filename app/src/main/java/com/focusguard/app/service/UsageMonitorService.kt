@@ -564,7 +564,21 @@ class UsageMonitorService : LifecycleService() {
             return
         }
 
-        // Priority 3: Strict Study Lock (Pomodoro), Bedtime Wind-Down Guard, or active Scheduled Routine
+        // Auto-expire Quick "Block Now" Focus Shield if end timestamp has passed
+        if (settings.strictStudyLockActive && settings.strictStudyEndsAtMillis in 1L..now) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                container.preferencesRepository.setStrictStudyLock(active = false, endsAtMillis = 0L)
+            }
+        }
+        val quickBlockActive = settings.strictStudyLockActive &&
+            (settings.strictStudyEndsAtMillis == 0L || now < settings.strictStudyEndsAtMillis)
+
+        // Track rapid distraction-app switching for Impulse-Burst Guardian (Engine v2)
+        if (strictBlockedLastPkg != fgPkg) {
+            container.impulseBurstDetector.recordDistractionOpen(fgPkg, now)
+        }
+
+        // Priority 3: Quick Block Now / Strict Study Lock (Pomodoro), Bedtime Wind-Down Guard, or active Scheduled Routine
         val todayDateKey = currentTrackingDate.toString()
         val bedtimePausedTonight = settings.bedtimePausedForDateKey == todayDateKey
         val bedtimeActive = settings.bedtimeGuardEnabled &&
@@ -577,8 +591,8 @@ class UsageMonitorService : LifecycleService() {
                 nowTime, todayDow, r.startHour, r.startMinute, r.endHour, r.endMinute, r.daysMask
             )
         }
-        val pomoLockActive = container.pomodoroTimerManager.state.value.isStrictLockActive || settings.strictStudyLockActive
-        val strictBlockApplicable = (pomoLockActive || bedtimeActive || activeRoutine != null) &&
+        val pomoLockActive = container.pomodoroTimerManager.state.value.isStrictLockActive
+        val strictBlockApplicable = (pomoLockActive || quickBlockActive || bedtimeActive || activeRoutine != null) &&
             !sessionTracker.isSnoozed(fgPkg, now)
         if (strictBlockApplicable) {
             if (strictBlockedLastPkg != fgPkg) {
@@ -587,14 +601,20 @@ class UsageMonitorService : LifecycleService() {
                 if (settings.autoPauseMediaEnabled) {
                     container.headphoneMonitor.pauseMediaSafely()
                 }
-                val isBedtimeTrigger = !pomoLockActive && activeRoutine == null && bedtimeActive
+                val isBedtimeTrigger = !pomoLockActive && !quickBlockActive && activeRoutine == null && bedtimeActive
+                val quickBlockRemaining = if (quickBlockActive && settings.strictStudyEndsAtMillis > now) {
+                    val m = TimeUnit.MILLISECONDS.toMinutes(settings.strictStudyEndsAtMillis - now).coerceAtLeast(1L)
+                    "${m}m remaining"
+                } else null
                 val badge = when {
                     pomoLockActive -> "STUDY LOCK"
+                    quickBlockActive -> "FOCUS SHIELD"
                     activeRoutine != null -> "FOCUS ROUTINE"
                     else -> "BEDTIME WIND-DOWN"
                 }
                 val reason = when {
                     pomoLockActive -> "A Pomodoro focus session is currently active."
+                    quickBlockActive -> "Your instant Focus Shield is active right now."
                     activeRoutine != null -> "Scheduled routine '${activeRoutine.name}' is active right now."
                     else -> "Bedtime wind-down is active to protect your sleep."
                 }
@@ -606,6 +626,7 @@ class UsageMonitorService : LifecycleService() {
                     allowSnooze = false,
                     isExtreme = false,
                     badgeLabel = badge,
+                    remainingLabel = quickBlockRemaining,
                     pinnedNoteTitle = pinnedNote?.title,
                     pinnedNoteBody = pinnedNote?.content,
                     allowStudyPass = isStudyPassEligibleApp || isBedtimeTrigger,
@@ -661,6 +682,41 @@ class UsageMonitorService : LifecycleService() {
         // Always ensure any legacy dimming veil is dismissed — FocusGuard never lowers brightness
         container.overlayManager.dismissDopamineDrainVeil()
 
+        // Shared App Group daily budgets: closing Instagram and jumping to Reddit/X can't bypass the group cap
+        if (!sessionTracker.isSnoozed(fgPkg, now)) {
+            val enabledGroups = container.appGroupDao.getEnabledOnce().map {
+                com.focusguard.app.domain.recovery.AppGroupBudgetSpec(
+                    id = it.id,
+                    name = it.name,
+                    memberPackages = it.memberPackages(),
+                    dailyBudgetMinutes = it.dailyBudgetMinutes,
+                    isEnabled = it.isEnabled
+                )
+            }
+            if (enabledGroups.isNotEmpty()) {
+                val todayMap = container.usageHistoryRepository.snapshot.value.todayActivity.usedApps
+                    .associate { it.packageName to it.durationSeconds }
+                    .toMutableMap()
+                todayMap[fgPkg] = maxOf(todayMap[fgPkg] ?: 0L, todaySeconds)
+                val exceeded = com.focusguard.app.domain.recovery.AppGroupBudgetEngine
+                    .findExceededGroupForPackage(fgPkg, enabledGroups, todayMap)
+                if (exceeded != null && strictBlockedLastPkg != fgPkg) {
+                    strictBlockedLastPkg = fgPkg
+                    if (settings.autoPauseMediaEnabled) container.headphoneMonitor.pauseMediaSafely()
+                    container.overlayManager.showStrictStudyBlock(
+                        appName = appLimit.appName,
+                        reason = "${exceeded.group.name} shared limit (${exceeded.usedMinutesToday}/${exceeded.group.dailyBudgetMinutes}m) reached today.",
+                        backdropStyle = settings.overlayBackdropStyle,
+                        allowSnooze = false,
+                        isExtreme = false,
+                        badgeLabel = "GROUP LIMIT · ${exceeded.group.name.uppercase()}",
+                        onDismissed = { container.headphoneMonitor.releaseMediaPause() }
+                    )
+                    return
+                }
+            }
+        }
+
         val action = sessionTracker.onDistractionForeground(
             packageName = fgPkg,
             nowMillis = now,
@@ -698,6 +754,23 @@ class UsageMonitorService : LifecycleService() {
             is MonitorAction.ShowReentryBlocked -> {
                 if (settings.autoPauseMediaEnabled) {
                     container.headphoneMonitor.pauseMediaSafely()
+                }
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val nowHour = java.time.LocalTime.now().hour
+                    container.neuralEngine.trainOnline(
+                        features = com.focusguard.app.domain.neural.NeuralFeatures(
+                            hourOfDay = nowHour,
+                            unlocksLast30Mins = container.impulseBurstDetector.recentUnlockCount(now).coerceAtMost(12),
+                            appSwitchesLast10Mins = container.impulseBurstDetector.recentSwitchCount(now).coerceAtMost(12),
+                            todayAppMinutes = (todaySeconds / 60f),
+                            dailyCapMinutes = effectiveCapMinutes.toFloat().coerceAtLeast(1f),
+                            historicalRelapseRateAtHour = container.neuralEngine.getHistoricalRelapseRate(nowHour)
+                        ),
+                        didRelapse = true,
+                        strategyUsed = com.focusguard.app.domain.neural.InterventionStrategy.QUICK_AUTO_EXIT,
+                        strategyRewardPositive = false
+                    )
+                    container.preferencesRepository.setNeuralWeightsJson(container.neuralEngine.exportToJson())
                 }
                 container.overlayManager.showReentryCooldownShield(
                     appName = appLimit.appName,

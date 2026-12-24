@@ -106,6 +106,15 @@ fun GuardScreen(
 
     var editingApp by remember { mutableStateOf<AppLimitEntity?>(null) }
     var showUninstalled by remember { mutableStateOf(false) }
+    var showAddAppsSheet by remember { mutableStateOf(false) }
+    var showWhitelistSheet by remember { mutableStateOf(false) }
+    var showCreateGroupDialog by remember { mutableStateOf(false) }
+    var testCapFeedback by remember { mutableStateOf<String?>(null) }
+    val appGroups by container.appGroupDao.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
+    val todaySnapshot by container.usageHistoryRepository.snapshot.collectAsStateWithLifecycle()
+    val todaySecondsByPkg = remember(todaySnapshot) {
+        todaySnapshot.todayActivity.usedApps.associate { it.packageName to it.durationSeconds }
+    }
     var expandTrackedApps by remember { mutableStateOf(true) }
     var expandDetoxSchedules by remember { mutableStateOf(false) }
     var expandEarHealth by remember(uiState.audioSnapshot.isHeadphonesConnected) {
@@ -121,6 +130,8 @@ fun GuardScreen(
     val pauseMinsLeft = if (allPopupsPaused) {
         ((settings.globalGuardPausedUntilMillis - nowMs + 59_999L) / 60_000L).coerceAtLeast(1L)
     } else 0L
+    val quickBlockActive = settings.strictStudyLockActive &&
+        (settings.strictStudyEndsAtMillis == 0L || settings.strictStudyEndsAtMillis > nowMs)
 
     LazyColumn(
         modifier = Modifier
@@ -139,12 +150,14 @@ fun GuardScreen(
                     Text("Guard", style = MaterialTheme.typography.headlineLarge)
                     Text(
                         text = when {
+                            quickBlockActive -> "Focus Shield active"
                             allPopupsPaused -> "All pop-ups paused · ${pauseMinsLeft}m left"
                             uiState.isServiceRunning -> "Protection active"
                             else -> "Monitor paused"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = when {
+                            quickBlockActive -> MaterialTheme.colorScheme.primary
                             allPopupsPaused -> MaterialTheme.colorScheme.tertiary
                             uiState.isServiceRunning -> MaterialTheme.colorScheme.primary
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -165,7 +178,7 @@ fun GuardScreen(
             }
         }
 
-        // Global Pause All Pop-Ups Toggle
+        // Global Pause All Pop-Ups Toggle + Instant Quick Block
         item(key = "global_pause_toggle") {
             TonalCard(cornerRadius = 20.dp, contentPadding = 16.dp) {
                 Row(
@@ -185,10 +198,42 @@ fun GuardScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(
+                    com.focusguard.app.ui.components.FocusSwitch(
                         checked = allPopupsPaused,
                         onCheckedChange = { pause -> viewModel.toggleGlobalPausePopups(pause, durationMinutes = 120) }
                     )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (quickBlockActive) {
+                        Button(
+                            onClick = { viewModel.stopQuickBlockNow() },
+                            modifier = Modifier.fillMaxWidth().height(40.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Stop Focus Shield", maxLines = 1, softWrap = false)
+                        }
+                    } else {
+                        Text(
+                            "Block Now:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        listOf(15, 30, 60).forEach { mins ->
+                            OutlinedButton(
+                                onClick = { viewModel.activateQuickBlockNow(mins) },
+                                modifier = Modifier.weight(1f).height(38.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                            ) {
+                                Text(if (mins == 60) "1h" else "${mins}m", maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -198,7 +243,7 @@ fun GuardScreen(
             CollapsibleGuardHeader(
                 icon = Icons.Rounded.Timer,
                 title = "Tracked Apps & Limits",
-                subtitle = "${(uiState.installedApps.ifEmpty { uiState.apps }).count { it.isDistractionApp }} tracked · ${settings.minPopupGapMinutes}m min gap",
+                subtitle = "${(uiState.installedApps.ifEmpty { uiState.apps }).count { it.isDistractionApp }} tracked · ${appGroups.count { it.isEnabled }} groups · ${settings.whitelistedStudyApps.size} study",
                 expanded = expandTrackedApps,
                 onToggle = { expandTrackedApps = !expandTrackedApps }
             )
@@ -209,32 +254,90 @@ fun GuardScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            "Tap an app to adjust its limits",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Button(
+                            onClick = { showAddAppsSheet = true },
+                            modifier = Modifier.weight(1f).height(40.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("+ Add Apps", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = { showWhitelistSheet = true },
+                            modifier = Modifier.weight(1f).height(40.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("Study Apps (${settings.whitelistedStudyApps.size})", maxLines = 1, softWrap = false)
+                        }
                         OutlinedButton(
                             onClick = { viewModel.scanInstalledApps(context) },
                             enabled = !uiState.isScanningApps,
+                            modifier = Modifier.height(40.dp),
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             if (uiState.isScanningApps) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Scan", maxLines = 1, softWrap = false)
+                            else Icon(Icons.Rounded.Refresh, contentDescription = "Scan", modifier = Modifier.size(16.dp))
                         }
                     }
+
+                    // Compact App Groups (Shared Daily Budgets) summary card
+                    TonalCard(cornerRadius = 16.dp, contentPadding = 12.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("App Groups (Shared Budgets)", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    if (appGroups.isEmpty()) "Group apps (e.g. IG + X) under one daily cap"
+                                    else "${appGroups.size} active group(s)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            TextButton(onClick = { showCreateGroupDialog = true }) {
+                                Text("+ Group", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        appGroups.forEach { grp ->
+                            val usedMin = (grp.memberPackages().sumOf { todaySecondsByPkg[it] ?: 0L } / 60L).toInt()
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(grp.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    Text(
+                                        "${grp.memberPackages().size} apps · ${usedMin}/${grp.dailyBudgetMinutes}m today",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                com.focusguard.app.ui.components.FocusSwitch(
+                                    checked = grp.isEnabled,
+                                    onCheckedChange = { viewModel.toggleAppGroup(grp.id, it) }
+                                )
+                                IconButton(onClick = { viewModel.deleteAppGroup(grp) }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Remove group", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = uiState.searchQuery,
                         onValueChange = viewModel::onSearchChange,
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Filter apps...") },
+                        placeholder = { Text("Filter tracked apps...") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         trailingIcon = {
                             if (uiState.searchQuery.isNotEmpty()) {
@@ -511,6 +614,47 @@ fun GuardScreen(
         if (expandEarHealth) {
             item(key = "ear_health_body") {
                 TonalCard {
+                    val outLabel = if (uiState.audioSnapshot.isHeadphonesConnected) uiState.audioSnapshot.deviceName else "Speaker"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Output: $outLabel",
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Media Vol: ${uiState.audioSnapshot.volumePercent}% (Cap ${settings.safeVolumeCapPercent}%)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (uiState.audioSnapshot.volumePercent > settings.safeVolumeCapPercent &&
+                                    (uiState.audioSnapshot.isHeadphonesConnected || settings.applyCapToSpeaker)
+                                ) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { testCapFeedback = viewModel.testVolumeCapNow() },
+                            modifier = Modifier.height(38.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text("Test Cap", maxLines = 1, softWrap = false)
+                        }
+                    }
+                    testCapFeedback?.let { msg ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
                     if (uiState.audioSnapshot.isHeadphonesConnected) {
                         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             HeadphoneSafeMeter(volumePercent = uiState.audioSnapshot.volumePercent)
@@ -625,6 +769,42 @@ fun GuardScreen(
             }
         )
     }
+
+    if (showAddAppsSheet) {
+        val trackedSet = remember(uiState.apps) {
+            uiState.apps.filter { it.isDistractionApp }.map { it.packageName }.toSet()
+        }
+        AppPickerBottomSheet(
+            title = "Select Distraction Apps",
+            subtitle = "Choose any installed app to monitor & limit",
+            selectedPackages = trackedSet,
+            todaySecondsByPackage = todaySecondsByPkg,
+            onTogglePackage = { info, enabled -> viewModel.togglePickedDistractionApp(info, enabled) },
+            onDismiss = { showAddAppsSheet = false }
+        )
+    }
+
+    if (showWhitelistSheet) {
+        AppPickerBottomSheet(
+            title = "Always Allowed (Study Apps)",
+            subtitle = "Never blocked during Focus Lock, Extreme Mode or Bedtime",
+            selectedPackages = settings.whitelistedStudyApps,
+            todaySecondsByPackage = todaySecondsByPkg,
+            onTogglePackage = { info, _ -> viewModel.toggleWhitelistedStudyApp(info.packageName) },
+            onDismiss = { showWhitelistSheet = false }
+        )
+    }
+
+    if (showCreateGroupDialog) {
+        CreateAppGroupDialog(
+            apps = uiState.installedApps.ifEmpty { uiState.apps },
+            onDismiss = { showCreateGroupDialog = false },
+            onCreate = { name, pkgs, mins ->
+                viewModel.saveAppGroup(name, pkgs, mins)
+                showCreateGroupDialog = false
+            }
+        )
+    }
 }
 
 @Composable
@@ -699,7 +879,7 @@ private fun TrackedAppCard(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Switch(checked = app.isDistractionApp, onCheckedChange = onToggle)
+        com.focusguard.app.ui.components.FocusSwitch(checked = app.isDistractionApp, onCheckedChange = onToggle)
     }
 }
 
@@ -766,7 +946,7 @@ private fun AppLimitEditorDialog(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Whitelist as Study App", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = isWhitelisted, onCheckedChange = { onToggleWhitelist() })
+                    com.focusguard.app.ui.components.FocusSwitch(checked = isWhitelisted, onCheckedChange = { onToggleWhitelist() })
                 }
             }
         },

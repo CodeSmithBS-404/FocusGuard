@@ -85,7 +85,15 @@ class GuardViewModel(
 
     private fun ensureInitialDetoxPlans() {
         viewModelScope.launch(Dispatchers.IO) {
+            val pm = container.applicationContext.packageManager
+            val installed = runCatching {
+                pm.getInstalledApplications(0).map { it.packageName }.toSet()
+            }.getOrDefault(emptySet())
+            if (installed.isNotEmpty()) {
+                installedPackageSet.value = installed
+            }
             val distractionApps = container.appLimitRepository.getDistractionApps()
+                .filter { installed.isEmpty() || it.packageName in installed }
             if (distractionApps.isEmpty()) return@launch
             val weeklyMins = container.usageHistoryRepository.getPerAppDailyMinutesLast7Days()
             val todayOpens = distractionApps.associate {
@@ -94,7 +102,8 @@ class GuardViewModel(
             container.recoveryRepository.ensurePlansFromHistory(
                 distractionApps = distractionApps,
                 weeklyAppMinutes = weeklyMins,
-                todayAppOpens = todayOpens
+                todayAppOpens = todayOpens,
+                installedPackages = installed
             )
         }
     }
@@ -430,7 +439,9 @@ class GuardViewModel(
             container.preferencesRepository.setDetoxTaperingPaused(!enabled)
             container.recoveryRepository.setActiveForAll(enabled)
             if (enabled) {
+                val installed = installedPackageSet.value
                 val apps = container.appLimitRepository.getDistractionApps()
+                    .filter { installed.isEmpty() || it.packageName in installed }
                 val weeklyMins = container.usageHistoryRepository.getPerAppDailyMinutesLast7Days()
                 val todayOpens = apps.associate {
                     it.packageName to container.usageHistoryRepository.getTodayAppOpens(it.packageName)
@@ -438,7 +449,8 @@ class GuardViewModel(
                 container.recoveryRepository.ensurePlansFromHistory(
                     distractionApps = apps,
                     weeklyAppMinutes = weeklyMins,
-                    todayAppOpens = todayOpens
+                    todayAppOpens = todayOpens,
+                    installedPackages = installed
                 )
             }
         }
@@ -462,7 +474,14 @@ class GuardViewModel(
             isRecalculatingDetox.value = true
             try {
                 container.usageHistoryRepository.syncFromSystem(forceFullRefresh = true)
+                val installed = installedPackageSet.value.ifEmpty {
+                    runCatching {
+                        container.applicationContext.packageManager
+                            .getInstalledApplications(0).map { it.packageName }.toSet()
+                    }.getOrDefault(emptySet())
+                }
                 val apps = container.appLimitRepository.getDistractionApps()
+                    .filter { installed.isEmpty() || it.packageName in installed }
                 val weeklyMins = container.usageHistoryRepository.getPerAppDailyMinutesLast7Days()
                 val todayOpens = apps.associate {
                     it.packageName to container.usageHistoryRepository.getTodayAppOpens(it.packageName)
@@ -475,13 +494,78 @@ class GuardViewModel(
                     weeklyAppMinutes = weeklyMins,
                     todayAppOpens = todayOpens,
                     pace = pace,
-                    isActive = uiState.value.settings.adaptiveDetoxEnabled && !uiState.value.settings.detoxTaperingPaused
+                    isActive = uiState.value.settings.adaptiveDetoxEnabled && !uiState.value.settings.detoxTaperingPaused,
+                    installedPackages = installed
                 )
             } finally {
                 isRecalculatingDetox.value = false
             }
         }
     }
+
+    fun togglePickedDistractionApp(info: com.focusguard.app.core.apps.InstalledAppInfo, enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = container.appLimitRepository.getAppLimit(info.packageName)
+            if (existing != null) {
+                container.appLimitRepository.setDistractionEnabled(info.packageName, enabled)
+            } else if (enabled) {
+                container.appLimitRepository.upsertAppLimit(
+                    AppLimitEntity(
+                        packageName = info.packageName,
+                        appName = info.appName,
+                        isDistractionApp = true,
+                        softLimitMinutes = 20,
+                        hardLimitMinutes = 30,
+                        dailyCapMinutes = 60,
+                        cooldownMinutes = 5,
+                        isPreHighlighted = info.isPreHighlighted
+                    )
+                )
+            }
+        }
+    }
+
+    fun activateQuickBlockNow(minutes: Int) {
+        viewModelScope.launch {
+            val safeMins = minutes.coerceIn(5, 480)
+            val endsAt = System.currentTimeMillis() + safeMins * 60_000L
+            container.preferencesRepository.setStrictStudyLock(active = true, endsAtMillis = endsAt)
+        }
+    }
+
+    fun stopQuickBlockNow() {
+        viewModelScope.launch {
+            container.preferencesRepository.setStrictStudyLock(active = false, endsAtMillis = 0L)
+        }
+    }
+
+    fun saveAppGroup(name: String, packages: Set<String>, dailyBudgetMinutes: Int) {
+        if (name.isBlank() || packages.size < 2) return
+        viewModelScope.launch(Dispatchers.IO) {
+            container.appGroupDao.upsert(
+                com.focusguard.app.data.local.entity.AppGroupEntity(
+                    name = name.trim(),
+                    memberPackagesCsv = packages.sorted().joinToString(","),
+                    dailyBudgetMinutes = dailyBudgetMinutes.coerceIn(10, 240),
+                    isEnabled = true
+                )
+            )
+        }
+    }
+
+    fun toggleAppGroup(id: Long, enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            container.appGroupDao.setEnabled(id, enabled)
+        }
+    }
+
+    fun deleteAppGroup(group: com.focusguard.app.data.local.entity.AppGroupEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            container.appGroupDao.delete(group)
+        }
+    }
+
+    fun testVolumeCapNow(): String = container.headphoneMonitor.testAndEnforceCapNow()
 
     fun setPreOpenSpeedBumpEnabled(enabled: Boolean) {
         viewModelScope.launch { container.preferencesRepository.setPreOpenSpeedBumpEnabled(enabled) }

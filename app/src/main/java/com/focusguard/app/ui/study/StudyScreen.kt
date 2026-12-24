@@ -783,7 +783,7 @@ private fun PomodoroTabContent(
                     Text("Auto Focus DND", style = MaterialTheme.typography.bodyMedium)
                     Text("Calls still ring; restores on break", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = state.autoDndEnabled, onCheckedChange = onToggleAutoDnd)
+                com.focusguard.app.ui.components.FocusSwitch(checked = state.autoDndEnabled, onCheckedChange = onToggleAutoDnd)
             }
         }
 
@@ -842,7 +842,7 @@ private fun MiniSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boo
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        com.focusguard.app.ui.components.FocusSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

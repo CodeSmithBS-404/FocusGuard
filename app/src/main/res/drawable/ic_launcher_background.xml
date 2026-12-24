@@ -9,13 +9,20 @@
         <aapt:attr name="android:fillColor">
             <gradient
                 android:centerX="54"
-                android:centerY="48"
+                android:centerY="46"
                 android:gradientRadius="72"
                 android:type="radial">
-                <item android:color="#192433" android:offset="0.0" />
-                <item android:color="#0E1219" android:offset="0.58" />
-                <item android:color="#07080B" android:offset="1.0" />
+                <item android:color="#1A2442" android:offset="0" />
+                <item android:color="#0F1426" android:offset="0.58" />
+                <item android:color="#080A10" android:offset="1" />
             </gradient>
         </aapt:attr>
     </path>
+    <!-- Subtle luminous horizon ring glow -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,22 A32,32 0 1,1 53.99,22"
+        android:strokeAlpha="0.16"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="1.2" />
 </vector>

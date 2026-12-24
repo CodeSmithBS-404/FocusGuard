@@ -223,6 +223,19 @@ object VolumeCeilingMath {
         return kotlin.math.floor(safeMax * (safeCap / 100f)).toInt().coerceIn(1, safeMax)
     }
 
+    /**
+     * Single source of truth used by BOTH UsageMonitorService and FocusAccessibilityService.
+     */
+    fun shouldClampNow(
+        limiterEnabled: Boolean,
+        isHeadphonesConnected: Boolean,
+        applyCapToSpeaker: Boolean,
+        isCallActive: Boolean
+    ): Boolean {
+        if (isCallActive || !limiterEnabled) return false
+        return applyCapToSpeaker || isHeadphonesConnected
+    }
+
     fun shouldClamp(
         currentVolumeIndex: Int,
         maxStreamVolume: Int,
@@ -232,8 +245,9 @@ object VolumeCeilingMath {
         autoSafeVolumeEnabled: Boolean,
         isCallActive: Boolean
     ): Boolean {
-        if (isCallActive || !autoSafeVolumeEnabled) return false
-        if (!isHeadphonesConnected && !applyCapToSpeaker) return false
+        if (!shouldClampNow(autoSafeVolumeEnabled, isHeadphonesConnected, applyCapToSpeaker, isCallActive)) {
+            return false
+        }
         return currentVolumeIndex > maxAllowedIndex(maxStreamVolume, capPercent)
     }
 
@@ -244,9 +258,11 @@ object VolumeCeilingMath {
         isHeadphonesConnected: Boolean,
         strictVolumeLockEnabled: Boolean,
         autoSafeVolumeEnabled: Boolean,
-        isCallActive: Boolean
+        isCallActive: Boolean,
+        applyCapToSpeaker: Boolean = false
     ): Boolean {
-        if (isCallActive || !isHeadphonesConnected || !autoSafeVolumeEnabled || !strictVolumeLockEnabled) {
+        if (!strictVolumeLockEnabled) return false
+        if (!shouldClampNow(autoSafeVolumeEnabled, isHeadphonesConnected, applyCapToSpeaker, isCallActive)) {
             return false
         }
         return currentVolumeIndex >= maxAllowedIndex(maxStreamVolume, capPercent)
@@ -293,8 +309,8 @@ class VolumeGuardPolicy(
     }
 
     companion object {
-        const val SELF_CLAMP_SUPPRESS_MS = 1_000L
-        const val TOAST_RATE_LIMIT_MS = 60_000L
+        const val SELF_CLAMP_SUPPRESS_MS = 700L
+        const val TOAST_RATE_LIMIT_MS = 45_000L
 
         /**
          * Strict active headphone check:

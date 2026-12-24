@@ -1,52 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimalist FocusGuard Aperture/Prism Lens Monogram strictly inside the 66dp safe zone (21..87) -->
-    <!-- Outer subtle aperture ring -->
+    <!-- FocusGuard Lens-Shield Emblem centered strictly inside 66dp safe zone (21..87) -->
+    <!-- Architectural rounded-squircle aperture frame -->
     <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M54,28 A26,26 0 1,1 53.99,28 Z"
-        android:strokeWidth="2.4"
-        android:strokeColor="#4D73B9C9" />
-
-    <!-- Geometric rounded prism/diamond lens -->
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M54,32 L76,54 L54,76 L32,54 Z"
+        android:fillColor="#00000000"
+        android:pathData="M54,28 C67.5,28 74,34.5 74,48 L74,56 C74,69.5 67.5,79.5 54,82 C40.5,79.5 34,69.5 34,56 L34,48 C34,34.5 40.5,28 54,28 Z"
+        android:strokeColor="#F4F6FA"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="4.6">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:endX="76"
-                android:endY="76"
-                android:startX="32"
-                android:startY="32"
-                android:type="linear">
-                <item android:color="#F5F7FA" android:offset="0.0" />
-                <item android:color="#72B0FF" android:offset="0.55" />
-                <item android:color="#73B9C9" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Soft balanced horizon line -->
+        android:strokeWidth="3.6" />
+    <!-- Stylized geometric 'F' / focus prism bar (mist white) -->
     <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M38,54 L46,54 M62,54 L70,54"
-        android:strokeLineCap="round"
-        android:strokeWidth="3.2"
-        android:strokeColor="#B3E2EDF8" />
-
-    <!-- Centered luminous focus point -->
+        android:fillColor="#F4F6FA"
+        android:pathData="M45,42 C45,40.3 46.3,39 48,39 L63,39 C64.7,39 66,40.3 66,42 C66,43.7 64.7,45 63,45 L51,45 L51,51 L60,51 C61.7,51 63,52.3 63,54 C63,55.7 61.7,57 60,57 L51,57 L51,67 C51,68.7 49.7,70 48,70 C46.3,70 45,68.7 45,67 Z" />
+    <!-- Luminous electric-teal central focus point -->
     <path
-        android:fillColor="#72B0FF"
-        android:pathData="M54,48 A6,6 0 1,1 53.99,48 Z" />
+        android:fillColor="#38BDF8"
+        android:pathData="M62,64.5 m-4.2,0 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0" />
+    <!-- Subtle outer iris spark -->
     <path
-        android:fillColor="#F5F7FA"
-        android:pathData="M54,51.2 A2.8,2.8 0 1,1 53.99,51.2 Z" />
+        android:fillColor="#4F8CFF"
+        android:fillAlpha="0.45"
+        android:pathData="M62,64.5 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
 </vector>

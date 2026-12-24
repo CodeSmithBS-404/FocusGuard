@@ -28,9 +28,22 @@ class FocusAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         LiveMonitorBridge.setAccessibilityConnected(true)
         instance = this
+        val app = applicationContext as? FocusGuardApplication
+        if (app != null) {
+            scope.launch {
+                app.container.preferencesRepository.settings.collect { settings ->
+                    app.container.headphoneMonitor.updateRules(
+                        autoSafeVolume = settings.autoSafeVolumeEnabled,
+                        safeCapPercent = settings.safeVolumeCapPercent,
+                        strictVolumeLock = settings.strictVolumeLockEnabled,
+                        capSpeaker = settings.applyCapToSpeaker
+                    )
+                }
+            }
+        }
     }
 
-    private var lastVolumePillElapsedMs: Long = -10_000L
+    private var lastVolumePillElapsedMs: Long = -60_000L
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event == null || event.keyCode != KeyEvent.KEYCODE_VOLUME_UP) return false
@@ -38,7 +51,7 @@ class FocusAccessibilityService : AccessibilityService() {
         val blocked = app.container.headphoneMonitor.interceptVolumeUpKeyIfNeeded()
         if (blocked && event.action == KeyEvent.ACTION_DOWN) {
             val now = android.os.SystemClock.elapsedRealtime()
-            if (now - lastVolumePillElapsedMs >= 5_000L) {
+            if (now - lastVolumePillElapsedMs >= 45_000L) {
                 lastVolumePillElapsedMs = now
                 val cap = app.container.headphoneMonitor.currentCapPercent
                 app.container.overlayManager.showSafeVolumeCapPill(cap)

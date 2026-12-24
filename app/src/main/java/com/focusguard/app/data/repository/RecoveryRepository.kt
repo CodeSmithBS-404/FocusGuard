@@ -52,23 +52,43 @@ class RecoveryRepository(
         distractionApps: List<AppLimitEntity>,
         weeklyAppMinutes: Map<String, List<Int>>,
         todayAppOpens: Map<String, Int>,
-        pace: RecoveryPace = RecoveryPace.BALANCED
+        pace: RecoveryPace = RecoveryPace.BALANCED,
+        installedPackages: Set<String> = emptySet()
     ) {
+        val eligibleApps = if (installedPackages.isNotEmpty()) {
+            distractionApps.filter { it.packageName in installedPackages }
+        } else {
+            distractionApps
+        }
         val existing = planDao.getAllPlansOnce().associateBy { it.packageName }
         val todayKey = LocalDate.now().format(dateFormatter)
         val toSave = mutableListOf<AppRecoveryPlanEntity>()
 
-        distractionApps.forEach { app ->
+        eligibleApps.forEach { app ->
             if (app.packageName !in existing) {
-                val dailyMins = weeklyAppMinutes[app.packageName]
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: listOf(app.dailyCapMinutes.coerceAtLeast(30))
-                val approxOpens = listOf((todayAppOpens[app.packageName] ?: 12).coerceAtLeast(6))
-                val baseline = AddictionRecoveryEngine.computeBaseline(
-                    dailyMinutesLast7Days = dailyMins,
-                    dailyOpensLast7Days = approxOpens
-                )
+                val realDays = weeklyAppMinutes[app.packageName]?.filter { it > 0 }.orEmpty()
+                val realOpens = todayAppOpens[app.packageName]?.takeIf { it > 0 }
+                val collecting = realDays.size < 2
+                val baseline = if (realDays.isEmpty() && realOpens == null) {
+                    com.focusguard.app.domain.recovery.HabitBaseline(
+                        baselineDailyMinutes = 0,
+                        baselineDailyOpens = 0,
+                        baselineAvgSessionMinutes = 0,
+                        peakHours = emptyList(),
+                        severity = com.focusguard.app.domain.recovery.HabitSeverity.HEALTHY
+                    )
+                } else {
+                    AddictionRecoveryEngine.computeBaseline(
+                        dailyMinutesLast7Days = realDays.ifEmpty { listOf(0) },
+                        dailyOpensLast7Days = listOf(realOpens ?: 0)
+                    )
+                }
                 val initial = AddictionRecoveryEngine.initialTaperingTargets(baseline)
+                val note = if (collecting) {
+                    "Collecting data (Day ${realDays.size.coerceAtLeast(1)}/7)"
+                } else {
+                    initial.statusNote
+                }
                 toSave.add(
                     AppRecoveryPlanEntity(
                         packageName = app.packageName,
@@ -76,15 +96,15 @@ class RecoveryRepository(
                         baselineDailyMinutes = baseline.baselineDailyMinutes,
                         baselineDailyOpens = baseline.baselineDailyOpens,
                         baselineAvgSessionMinutes = baseline.baselineAvgSessionMinutes,
-                        currentDailyMinutesCap = initial.dailyMinutesCap,
-                        currentDailyOpensCap = initial.dailyOpensCap,
-                        currentSessionLimitMinutes = initial.sessionLimitMinutes,
+                        currentDailyMinutesCap = if (collecting) app.dailyCapMinutes else initial.dailyMinutesCap,
+                        currentDailyOpensCap = if (collecting) 0 else initial.dailyOpensCap,
+                        currentSessionLimitMinutes = if (collecting) app.hardLimitMinutes else initial.sessionLimitMinutes,
                         stageLevel = initial.stageLevel,
                         paceName = pace.name,
                         severityLabel = baseline.severity.label,
                         lastEvaluatedDateKey = todayKey,
                         lastStepDateKey = todayKey,
-                        statusNote = initial.statusNote
+                        statusNote = note
                     )
                 )
             }
@@ -179,31 +199,51 @@ class RecoveryRepository(
         weeklyAppMinutes: Map<String, List<Int>>,
         todayAppOpens: Map<String, Int>,
         pace: RecoveryPace = RecoveryPace.BALANCED,
-        isActive: Boolean = true
+        isActive: Boolean = true,
+        installedPackages: Set<String> = emptySet()
     ) {
-        if (distractionApps.isEmpty()) return
+        val eligibleApps = if (installedPackages.isNotEmpty()) {
+            distractionApps.filter { it.packageName in installedPackages }
+        } else {
+            distractionApps
+        }
+        if (eligibleApps.isEmpty()) return
         val existing = planDao.getAllPlansOnce().associateBy { it.packageName }
         val todayKey = LocalDate.now().format(dateFormatter)
-        val toSave = distractionApps.map { app ->
-            val dailyMins = weeklyAppMinutes[app.packageName]
-                ?.takeIf { it.isNotEmpty() }
-                ?: listOf(app.dailyCapMinutes.coerceAtLeast(30))
-            val approxOpens = listOf((todayAppOpens[app.packageName] ?: 12).coerceAtLeast(6))
-            val baseline = AddictionRecoveryEngine.computeBaseline(
-                dailyMinutesLast7Days = dailyMins,
-                dailyOpensLast7Days = approxOpens
-            )
+        val toSave = eligibleApps.map { app ->
+            val realDays = weeklyAppMinutes[app.packageName]?.filter { it > 0 }.orEmpty()
+            val realOpens = todayAppOpens[app.packageName]?.takeIf { it > 0 }
+            val collecting = realDays.size < 2
+            val baseline = if (realDays.isEmpty() && realOpens == null) {
+                com.focusguard.app.domain.recovery.HabitBaseline(
+                    baselineDailyMinutes = 0,
+                    baselineDailyOpens = 0,
+                    baselineAvgSessionMinutes = 0,
+                    peakHours = emptyList(),
+                    severity = com.focusguard.app.domain.recovery.HabitSeverity.HEALTHY
+                )
+            } else {
+                AddictionRecoveryEngine.computeBaseline(
+                    dailyMinutesLast7Days = realDays.ifEmpty { listOf(0) },
+                    dailyOpensLast7Days = listOf(realOpens ?: 0)
+                )
+            }
             val initial = AddictionRecoveryEngine.initialTaperingTargets(baseline)
             val prev = existing[app.packageName]
+            val note = if (collecting) {
+                "Collecting data (Day ${realDays.size.coerceAtLeast(1)}/7)"
+            } else {
+                "Baseline calculated from ${realDays.size} real days."
+            }
             AppRecoveryPlanEntity(
                 packageName = app.packageName,
                 appName = app.appName,
                 baselineDailyMinutes = baseline.baselineDailyMinutes,
                 baselineDailyOpens = baseline.baselineDailyOpens,
                 baselineAvgSessionMinutes = baseline.baselineAvgSessionMinutes,
-                currentDailyMinutesCap = initial.dailyMinutesCap,
-                currentDailyOpensCap = initial.dailyOpensCap,
-                currentSessionLimitMinutes = initial.sessionLimitMinutes,
+                currentDailyMinutesCap = if (collecting) app.dailyCapMinutes else initial.dailyMinutesCap,
+                currentDailyOpensCap = if (collecting) 0 else initial.dailyOpensCap,
+                currentSessionLimitMinutes = if (collecting) app.hardLimitMinutes else initial.sessionLimitMinutes,
                 targetDailyMinutes = prev?.targetDailyMinutes ?: AddictionRecoveryEngine.DEFAULT_HEALTHY_MINUTES_TARGET,
                 targetDailyOpens = prev?.targetDailyOpens ?: AddictionRecoveryEngine.DEFAULT_HEALTHY_OPENS_TARGET,
                 stageLevel = prev?.stageLevel ?: initial.stageLevel,
@@ -214,7 +254,7 @@ class RecoveryRepository(
                 lastEvaluatedDateKey = todayKey,
                 lastStepDateKey = todayKey,
                 peakHoursLabel = prev?.peakHoursLabel.orEmpty(),
-                statusNote = "Baseline recalculated from real 7-day history.",
+                statusNote = note,
                 isActive = isActive,
                 isPaused = !isActive
             )

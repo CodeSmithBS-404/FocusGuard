@@ -7,22 +7,47 @@ import org.junit.Test
 class VolumeGuardPolicyTest {
 
     @Test
-    fun selfClampSuppressesCallbacksFor1000ms() {
+    fun selfClampSuppressesCallbacksFor700ms() {
         val policy = VolumeGuardPolicy()
         policy.recordSelfClamp(clampedIndex = 9, elapsedMs = 1_000L)
 
         assertTrue(policy.shouldIgnoreVolumeCallback(elapsedMs = 1_100L))
-        assertTrue(policy.shouldIgnoreVolumeCallback(elapsedMs = 1_999L))
-        assertFalse(policy.shouldIgnoreVolumeCallback(elapsedMs = 2_000L))
+        assertTrue(policy.shouldIgnoreVolumeCallback(elapsedMs = 1_699L))
+        assertFalse(policy.shouldIgnoreVolumeCallback(elapsedMs = 1_700L))
     }
 
     @Test
-    fun toastRateLimiterAllowsOnePer60Seconds() {
+    fun toastRateLimiterAllowsOnePer45Seconds() {
         val policy = VolumeGuardPolicy()
         assertTrue(policy.shouldShowCapToast(elapsedMs = 10_000L))
         assertFalse(policy.shouldShowCapToast(elapsedMs = 15_000L))
-        assertFalse(policy.shouldShowCapToast(elapsedMs = 69_999L))
-        assertTrue(policy.shouldShowCapToast(elapsedMs = 70_000L))
+        assertFalse(policy.shouldShowCapToast(elapsedMs = 54_999L))
+        assertTrue(policy.shouldShowCapToast(elapsedMs = 55_000L))
+    }
+
+    @Test
+    fun shouldClampNowWorksForHeadphonesAndSpeakerWithCallSafeAbort() {
+        // Headphones connected, speaker cap OFF -> clamp
+        assertTrue(VolumeCeilingMath.shouldClampNow(limiterEnabled = true, isHeadphonesConnected = true, applyCapToSpeaker = false, isCallActive = false))
+        // Speaker only, speaker cap OFF -> do NOT clamp
+        assertFalse(VolumeCeilingMath.shouldClampNow(limiterEnabled = true, isHeadphonesConnected = false, applyCapToSpeaker = false, isCallActive = false))
+        // Speaker only, speaker cap ON -> clamp!
+        assertTrue(VolumeCeilingMath.shouldClampNow(limiterEnabled = true, isHeadphonesConnected = false, applyCapToSpeaker = true, isCallActive = false))
+        // Active call -> NEVER clamp even if both headphones & speaker cap ON
+        assertFalse(VolumeCeilingMath.shouldClampNow(limiterEnabled = true, isHeadphonesConnected = true, applyCapToSpeaker = true, isCallActive = true))
+        // Strict Volume-Up intercept works on speaker when applyCapToSpeaker = true
+        assertTrue(
+            VolumeCeilingMath.shouldInterceptVolumeUpKey(
+                currentVolumeIndex = 9,
+                maxStreamVolume = 15,
+                capPercent = 60,
+                isHeadphonesConnected = false,
+                strictVolumeLockEnabled = true,
+                autoSafeVolumeEnabled = true,
+                isCallActive = false,
+                applyCapToSpeaker = true
+            )
+        )
     }
 
     @Test
@@ -32,7 +57,6 @@ class VolumeGuardPolicyTest {
         val btA2dp = 8
         val headphoneSet = setOf(3, 4, 7, 8, 26)
 
-        // Active media routed to built-in speaker even though BT device exists in output list
         assertFalse(
             VolumeGuardPolicy.isHeadphoneAudioRouted(
                 activeMediaDeviceTypes = listOf(speaker),
@@ -42,8 +66,6 @@ class VolumeGuardPolicyTest {
                 earpieceType = earpiece
             )
         )
-
-        // Active media routed to built-in earpiece
         assertFalse(
             VolumeGuardPolicy.isHeadphoneAudioRouted(
                 activeMediaDeviceTypes = listOf(earpiece),
@@ -53,8 +75,6 @@ class VolumeGuardPolicyTest {
                 earpieceType = earpiece
             )
         )
-
-        // Generic USB device (not in headphoneSet) must never trigger Ear Cap
         assertFalse(
             VolumeGuardPolicy.isHeadphoneAudioRouted(
                 activeMediaDeviceTypes = listOf(11),
@@ -64,8 +84,6 @@ class VolumeGuardPolicyTest {
                 earpieceType = earpiece
             )
         )
-
-        // Active media routed to Bluetooth A2DP headphones
         assertTrue(
             VolumeGuardPolicy.isHeadphoneAudioRouted(
                 activeMediaDeviceTypes = listOf(btA2dp),

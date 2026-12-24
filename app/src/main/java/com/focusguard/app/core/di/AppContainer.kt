@@ -70,6 +70,12 @@ class AppContainer(private val appContext: Context) {
     val neuralEngine: com.focusguard.app.domain.neural.NeuralAdaptiveEngine by lazy {
         com.focusguard.app.domain.neural.NeuralAdaptiveEngine()
     }
+    val appGroupDao: com.focusguard.app.data.local.dao.AppGroupDao by lazy {
+        database.appGroupDao()
+    }
+    val impulseBurstDetector: com.focusguard.app.domain.recovery.ImpulseBurstDetector by lazy {
+        com.focusguard.app.domain.recovery.ImpulseBurstDetector()
+    }
     val usageHistoryRepository: UsageHistoryRepository by lazy {
         UsageHistoryRepository(
             context = appContext.applicationContext,

@@ -484,7 +484,7 @@ private fun NoteEditorDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(checked = pinAsFocus, onCheckedChange = { pinAsFocus = it })
+                    com.focusguard.app.ui.components.FocusSwitch(checked = pinAsFocus, onCheckedChange = { pinAsFocus = it })
                 }
 
                 Text(

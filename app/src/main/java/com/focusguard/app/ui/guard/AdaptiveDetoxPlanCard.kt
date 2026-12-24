@@ -139,7 +139,7 @@ fun AdaptiveDetoxPlanCard(
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Switch(
+            com.focusguard.app.ui.components.FocusSwitch(
                 checked = isEnabled,
                 onCheckedChange = onToggleMaster
             )
@@ -432,6 +432,6 @@ private fun DetoxFrictionRow(
             )
         }
         Spacer(Modifier.width(6.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        com.focusguard.app.ui.components.FocusSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

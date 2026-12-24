@@ -58,6 +58,7 @@ import com.focusguard.app.data.local.entity.TaskPriority
 import com.focusguard.app.domain.history.TodayActivityAggregator
 import com.focusguard.app.ui.components.TonalCard
 import com.focusguard.app.ui.theme.TabularNumeralStyle
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -564,6 +565,40 @@ private fun QuickFocusCockpitCard(
                 fontWeight = FontWeight.SemiBold,
                 color = if (guardPaused) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
             )
+        }
+        Spacer(Modifier.height(10.dp))
+        var showBlockOptions by remember { mutableStateOf(false) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        if (!showBlockOptions) {
+            OutlinedButton(
+                onClick = { showBlockOptions = true },
+                modifier = Modifier.fillMaxWidth().height(40.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Block Distraction Apps Now", maxLines = 1, softWrap = false)
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(15, 30, 60).forEach { mins ->
+                    Button(
+                        onClick = {
+                            showBlockOptions = false
+                            val endsAt = System.currentTimeMillis() + mins * 60_000L
+                            scope.launch {
+                                container.preferencesRepository.setStrictStudyLock(true, endsAt)
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(40.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Text(if (mins == 60) "1h" else "${mins}m", maxLines = 1, softWrap = false)
+                    }
+                }
+            }
         }
     }
 }

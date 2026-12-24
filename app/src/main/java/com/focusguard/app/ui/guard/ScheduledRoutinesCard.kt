@@ -101,7 +101,7 @@ fun ScheduledRoutinesCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(
+                        com.focusguard.app.ui.components.FocusSwitch(
                             checked = routine.isEnabled,
                             onCheckedChange = { onToggleRoutine(routine.id, it) }
                         )

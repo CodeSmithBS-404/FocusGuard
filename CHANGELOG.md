@@ -6,6 +6,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [4.2.0] - 2026-12-24
+
+### Added
+- **Full `+ Add Apps` Picker & Study App Whitelist (`AppPickerBottomSheet`):**
+  - Searchable, categorized installed-app picker (*All · Most Used · Social & Video · Games · Browsers*) with cached icons and today's usage right in **Guard > Tracked Apps**.
+  - Dedicated **Always Allowed (Study Apps)** whitelist picker so study tools are never blocked during Focus Lock, Extreme Mode, or Bedtime.
+- **App Groups (Shared Daily Budgets, Room v9 `MIGRATION_8_9`):** Group apps (e.g., Instagram + X + Reddit) under one shared daily budget so switching apps can't bypass limits.
+- **Quick "Block Now" Focus Shield:** 1-tap `15m · 30m · 1h` instant lock inside **Home** and **Guard** with automatic expiry.
+- **Impulse-Burst Guardian (Engine v2):** Detects rapid phone checking (4+ unlocks or switching across 2+ distraction apps in 10 minutes) and feeds live signals into the Neural Brain.
+- **Weekly Progress Report Card (Activity Tab):** Shows hours reclaimed, focus hours, urges beaten, ear safety %, and top app at a glance.
+- **System Self-Check (`FullSelfCheckCard`):** 1-tap live checklist in **Settings** verifying permissions, live volume cap readout, and background monitor heartbeat.
+- **Unit Tests:** Added `V42CoreEnginesTest` and expanded `VolumeGuardPolicyTest` covering speaker + headphone `shouldClampNow`, `700ms` guard, `45s` rate limit, App Groups, Impulse Burst, and Neural training.
+
+### Fixed
+- **Volume Limiter & Strict Volume Lock (Headphones + Speaker):**
+  - Fixed the `connected &&` bug that blocked **Apply Cap to Built-in Speaker** and fixed `shouldInterceptVolumeUpKey` so **Strict Volume Lock** intercepts Volume-Up on speaker too when enabled.
+  - Added unified `VolumeCeilingMath.shouldClampNow(...)` used by BOTH `HeadphoneMonitor` and `FocusAccessibilityService`, live DataStore collection inside `FocusAccessibilityService.onServiceConnected()`, `ContentObserver` silent fallback for OEMs that delay `VOLUME_CHANGED_ACTION`, `180ms` Bluetooth Absolute Volume verification recheck, `700ms` self-clamp guard, `45s` feedback rate limit, and a live **Output / Media Vol + Test Cap** button inside **Guard > Ear Health**.
+- **Real Detox Baselines & Uninstalled Apps:** Stopped fabricating `90m / 12 opens` baselines and excluded uninstalled apps (showing honest `"Collecting data (Day X/7)"` until 2+ real days exist).
+- **Neural Brain Live Training:** Wired online SGD training + weight persistence directly into Pomodoro completions and rapid re-entry blocks (in addition to interventions/snoozes).
+
+### Changed
+- **Unified `FocusSwitch` & Flagship Logo:** Replaced all remaining raw Material `Switch` calls across the app with one spring-animated **`FocusSwitch` (`46×26dp`)**.
+- **Brand-New Lens-Shield F-Prism App Logo:** Updated adaptive foreground, deep obsidian-to-indigo gradient background, and Android 13+ monochrome icon.
+- **Obsidian & Electric Slate-Teal Default Theme:** Upgraded default dark tokens (`#0A0B0E` base, `#14171E` matte cards, `#232834` borders, `#4F8CFF` / `#38BDF8` accents) while keeping all 12 palettes and 4 Surface Modes intact.
+
+---
+
 ## [4.1.0] - 2026-12-23
 
 ### Changed

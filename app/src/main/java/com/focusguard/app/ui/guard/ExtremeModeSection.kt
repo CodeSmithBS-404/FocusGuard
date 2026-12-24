@@ -265,11 +265,11 @@ private fun ExtremeActivateDialog(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Audio Kill Switch on block", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = audioKill, onCheckedChange = { audioKill = it })
+                    com.focusguard.app.ui.components.FocusSwitch(checked = audioKill, onCheckedChange = { audioKill = it })
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Anti-Bypass Settings Shield", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = antiBypass, onCheckedChange = { antiBypass = it })
+                    com.focusguard.app.ui.components.FocusSwitch(checked = antiBypass, onCheckedChange = { antiBypass = it })
                 }
                 Text(
                     "Phone dialer, Contacts, SMS, Clock, and whitelisted Study Apps are NEVER blocked.",

@@ -54,9 +54,10 @@ import kotlinx.coroutines.launch
         com.focusguard.app.data.local.entity.GoalEntity::class,
         com.focusguard.app.data.local.entity.GoalMilestoneEntity::class,
         com.focusguard.app.data.local.entity.NeuralFeedbackEntity::class,
-        com.focusguard.app.data.local.entity.AiChatMessageEntity::class
+        com.focusguard.app.data.local.entity.AiChatMessageEntity::class,
+        com.focusguard.app.data.local.entity.AppGroupEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -77,6 +78,7 @@ abstract class FocusGuardDatabase : RoomDatabase() {
     abstract fun goalDao(): com.focusguard.app.data.local.dao.GoalDao
     abstract fun neuralFeedbackDao(): com.focusguard.app.data.local.dao.NeuralFeedbackDao
     abstract fun aiChatDao(): com.focusguard.app.data.local.dao.AiChatDao
+    abstract fun appGroupDao(): com.focusguard.app.data.local.dao.AppGroupDao
 
     companion object {
         private const val DB_NAME = "focusguard.db"
@@ -335,6 +337,23 @@ abstract class FocusGuardDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `app_groups` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `memberPackagesCsv` TEXT NOT NULL,
+                        `dailyBudgetMinutes` INTEGER NOT NULL,
+                        `isEnabled` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: FocusGuardDatabase? = null
 
@@ -352,7 +371,8 @@ abstract class FocusGuardDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .addCallback(SeedCallback())
                     .build()

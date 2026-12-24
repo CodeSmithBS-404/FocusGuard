@@ -408,6 +408,7 @@ fun InsightsScreen(container: AppContainer) {
                 }
             } else {
                 // Weekly & Heatmap View
+                WeeklyProgressReportCard(state = state)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -700,7 +701,7 @@ fun InsightsScreen(container: AppContainer) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Track as Distraction App", style = MaterialTheme.typography.titleSmall)
-                        Switch(checked = tracked, onCheckedChange = { tracked = it })
+                        com.focusguard.app.ui.components.FocusSwitch(checked = tracked, onCheckedChange = { tracked = it })
                     }
                     Text("Quick Daily Timer: ${dailyCap}m", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
